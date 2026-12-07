@@ -336,6 +336,7 @@ fn app() -> Application {
                     .version("2.0.0")
                     .security("bearer", SecurityScheme::bearer())
                     .middleware(cache_docs)
+                    .canonical_url("https://blog.test/docs/api")
                     .transform_operations(|route, operation| {
                         if route.uri == "/api/posts/{post}/lenient" {
                             operation.parameters.retain(|parameter| parameter.name != "include");
@@ -628,7 +629,25 @@ async fn the_ui_loads_the_document(app: Application) {
     response
         .assert_ok()
         .assert_header("content-type", "text/html; charset=utf-8");
-    assert!(response.text().contains(r#"apiDescriptionUrl="/docs/api.json""#));
+    let html = response.text();
+    assert!(html.contains(r#"apiDescriptionUrl="/docs/api.json""#));
+
+    // Crawlers that don't run JavaScript read the document as HTML.
+    assert!(
+        html.contains(r#"<meta name="description" content="Transformed">"#),
+        "{html}"
+    );
+    assert!(html.contains(r#"<link rel="canonical" href="https://blog.test/docs/api">"#));
+    assert!(html.contains(r#"<link rel="alternate" type="application/json" href="/docs/api.json">"#));
+    assert!(html.contains("<h3>List posts</h3>"), "{html}");
+    assert!(html.contains("<p>Returns the newest posts first.</p>"), "{html}");
+    assert!(html.contains("/api/posts</code></p>"), "{html}");
+    assert!(
+        html.contains(
+            "<tr><td><code>author</code></td><td>query</td><td>No</td><td>Only posts by this author.</td></tr>"
+        ),
+        "{html}"
+    );
 }
 
 fn parameters(operation: &serde_json::Value) -> serde_json::Map<String, serde_json::Value> {

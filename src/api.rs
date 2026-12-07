@@ -65,6 +65,7 @@ pub struct Api {
     ui_path: String,
     json_path: String,
     ui: Ui,
+    canonical_url: Option<String>,
     exposure: Exposure,
     security: Option<(String, SecurityScheme)>,
     secure_all: bool,
@@ -91,6 +92,7 @@ impl std::fmt::Debug for Api {
             .field("ui_path", &self.ui_path)
             .field("json_path", &self.json_path)
             .field("ui", &self.ui)
+            .field("canonical_url", &self.canonical_url)
             .field("exposure", &self.exposure)
             .field("format", &self.format)
             .finish_non_exhaustive()
@@ -110,6 +112,7 @@ impl Api {
             ui_path: "/docs/api".to_owned(),
             json_path: "/docs/api.json".to_owned(),
             ui: Ui::default(),
+            canonical_url: None,
             exposure: Exposure::default(),
             security: None,
             secure_all: false,
@@ -180,6 +183,14 @@ impl Api {
     #[must_use]
     pub const fn ui(mut self, ui: Ui) -> Self {
         self.ui = ui;
+        self
+    }
+
+    /// The documentation page's full URL, such as `https://example.com/docs/api`, for its
+    /// `<link rel="canonical">`. Without it, the page has no canonical link.
+    #[must_use]
+    pub fn canonical_url(mut self, url: impl Into<String>) -> Self {
+        self.canonical_url = Some(url.into());
         self
     }
 
@@ -382,59 +393,6 @@ impl Api {
             }
         }
     }
-
-    fn ui_html(&self) -> String {
-        let title = html_escape(self.title.as_deref().unwrap_or("API documentation"));
-        let url = html_escape(&self.json_path);
-        match self.ui {
-            Ui::Stoplight => format!(
-                r##"<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title}</title>
-  <script src="https://unpkg.com/@stoplight/elements/web-components.min.js"></script>
-  <link rel="stylesheet" href="https://unpkg.com/@stoplight/elements/styles.min.css">
-  <style>html, body {{ height: 100%; margin: 0; }}</style>
-</head>
-<body>
-  <elements-api apiDescriptionUrl="{url}" router="hash" layout="sidebar" tryItCredentialsPolicy="same-origin"></elements-api>
-</body>
-</html>"##
-            ),
-            Ui::Scalar => format!(
-                r##"<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title}</title>
-</head>
-<body>
-  <script id="api-reference" data-url="{url}"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
-</body>
-</html>"##
-            ),
-            Ui::SwaggerUi => format!(
-                r##"<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title}</title>
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist/swagger-ui.css">
-</head>
-<body>
-  <div id="swagger-ui"></div>
-  <script src="https://unpkg.com/swagger-ui-dist/swagger-ui-bundle.js"></script>
-  <script>window.ui = SwaggerUIBundle({{ url: "{url}", dom_id: "#swagger-ui" }});</script>
-</body>
-</html>"##
-            ),
-        }
-    }
 }
 
 impl ServiceProvider for Api {
@@ -463,29 +421,34 @@ impl ServiceProvider for Api {
     }
 }
 
-/// `GET /docs/api`: the documentation UI.
+/// `GET /docs/api`: the documentation UI, after a summary of the document in plain HTML for
+/// search engines and crawlers that don't run JavaScript.
 pub async fn ui(api: Inject<Api>) -> Response {
+    let document = current_document(&api);
     (
         [(laravel::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        api.ui_html(),
+        crate::ui::page(api.ui, &document, &api.json_path, api.canonical_url.as_deref()),
     )
         .into_response()
 }
 
 /// `GET /docs/api.json`: the OpenAPI document.
 pub async fn document(api: Inject<Api>) -> Response {
+    (
+        [(laravel::http::header::CONTENT_TYPE, "application/json")],
+        current_document(&api).to_json(),
+    )
+        .into_response()
+}
+
+fn current_document(api: &Api) -> OpenApi {
     use laravel_core::context::{Context, Internals as _};
 
-    let document = Context::with_current(|context| {
+    Context::with_current(|context| {
         let base_url = laravel::url::to("/");
         api.generate(context.part::<RouteTable>(), &context.config().app.name, &base_url)
     })
-    .expect("a handler runs inside the application");
-    (
-        [(laravel::http::header::CONTENT_TYPE, "application/json")],
-        document.to_json(),
-    )
-        .into_response()
+    .expect("a handler runs inside the application")
 }
 
 fn normalize(path: &str) -> String {
@@ -495,13 +458,6 @@ fn normalize(path: &str) -> String {
     } else {
         format!("/{trimmed}")
     }
-}
-
-fn html_escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 fn method_name(method: &str) -> Option<&'static str> {

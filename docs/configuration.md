@@ -16,6 +16,7 @@ Api::new()
     .ui(Ui::Scalar)                           // Stoplight (default), Scalar, SwaggerUi
     .ui_path("/docs")                         // default /docs/api
     .json_path("/openapi.json")               // default /docs/api.json
+    .canonical_url("https://example.com/docs") // the UI page's <link rel="canonical">
     .expose(Exposure::Always)                 // NonProduction (default), Always, Never
     .middleware(RequireBasicAuth)             // wrap the documentation routes
     .format(Format::php())                    // how every JsonApi response is shaped and encoded
@@ -40,3 +41,9 @@ async fn the_api_contract_is_stable(app: Application) {
     assert_eq!(document.to_json(), include_str!("../openapi.json").trim_end());
 }
 ```
+
+## Search engines and crawlers
+
+The documentation UI is built in the browser, so the page also contains a summary of the document in plain HTML: the title and description, then each tag with its operations, their full URLs, summaries, descriptions, and parameters. The page hides the summary while the UI loads, and shows it again if the UI's script fails to load. Search engines and crawlers that don't run JavaScript, such as GPTBot and ClaudeBot, read the summary.
+
+The page's `<meta name="description">` is the API's description as plain text, cut to about 160 characters. A `<link rel="alternate" type="application/json">` points to the OpenAPI document. Set `canonical_url` to add a `<link rel="canonical">`, such as when the docs are served from more than one host.

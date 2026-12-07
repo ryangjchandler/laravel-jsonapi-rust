@@ -21,6 +21,7 @@ pub mod openapi;
 #[doc(hidden)]
 pub mod rules;
 pub mod schema;
+mod ui;
 
 pub use crate::api::{Api, Exposure, Ui, document, schema_of, ui};
 pub use crate::describe::{DescribeArgument, DescribeResponse, OperationContext};
