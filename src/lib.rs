@@ -25,7 +25,7 @@ pub use crate::api::{Api, Exposure, Ui, document, schema_of, ui};
 pub use crate::describe::{DescribeArgument, DescribeResponse, OperationContext};
 pub use crate::encoding::Encoding;
 #[cfg(feature = "database")]
-pub use crate::jsonapi::CursorPage;
+pub use crate::jsonapi::{CursorPage, ModelRelation};
 pub use crate::jsonapi::{
     Document, DocumentKind, DocumentQuery, InvalidInclude, JsonApi, JsonApiResource, Primary, Related, Relationship,
     RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When,

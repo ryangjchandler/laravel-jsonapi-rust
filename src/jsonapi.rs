@@ -98,6 +98,9 @@ pub trait Related: Send + Sync {
 
 /// What a relationship may hold: one resource, an optional resource, or a list of resources.
 pub trait RelationshipData: Send + Sync {
+    /// The type of the related resources.
+    type Resource: JsonApiResource;
+
     /// The resource identifier object, or list of them.
     fn linkage(&self) -> Value;
 
@@ -139,6 +142,8 @@ fn collect<R: JsonApiResource>(generator: &mut SchemaGenerator, seen: &mut Vec<&
 }
 
 impl<R: JsonApiResource> RelationshipData for R {
+    type Resource = R;
+
     fn linkage(&self) -> Value {
         identifier(self)
     }
@@ -157,6 +162,8 @@ impl<R: JsonApiResource> RelationshipData for R {
 }
 
 impl<R: JsonApiResource> RelationshipData for Option<R> {
+    type Resource = R;
+
     fn linkage(&self) -> Value {
         self.as_ref().map_or(Value::Null, |resource| identifier(resource))
     }
@@ -175,6 +182,8 @@ impl<R: JsonApiResource> RelationshipData for Option<R> {
 }
 
 impl<R: JsonApiResource> RelationshipData for Vec<R> {
+    type Resource = R;
+
     fn linkage(&self) -> Value {
         Value::Array(self.iter().map(|resource| identifier(resource)).collect())
     }
@@ -230,6 +239,63 @@ impl<T> Relationship<T> {
         data.map_or(Self::NotLoaded, Self::Loaded)
     }
 
+    /// The relationship to a model's relation, such as `&post.user` or `&post.comments`, with
+    /// each loaded model converted by the resource's `From` implementation. A relation that
+    /// wasn't loaded is left out of the document; it's never queried.
+    ///
+    /// ```
+    /// # use laravel::prelude::*;
+    /// # use laravel::model::{BelongsTo, HasMany, model};
+    /// # use laravel_jsonapi::{JsonApiResource, Relationship};
+    /// # #[model] pub struct User { pub id: i64 }
+    /// # #[model] pub struct Comment { pub id: i64, pub post_id: i64 }
+    /// # #[model] pub struct Post { pub id: i64, pub user_id: i64, #[belongs_to] pub user: BelongsTo<User>, #[has_many] pub comments: HasMany<Comment> }
+    /// # #[derive(JsonApiResource)] #[jsonapi(type = "users")] pub struct UserResource { pub id: i64 }
+    /// # impl From<&User> for UserResource { fn from(user: &User) -> Self { Self { id: user.id } } }
+    /// # #[derive(JsonApiResource)] #[jsonapi(type = "comments")] pub struct CommentResource { pub id: i64 }
+    /// # impl From<&Comment> for CommentResource { fn from(comment: &Comment) -> Self { Self { id: comment.id } } }
+    /// #[derive(JsonApiResource)]
+    /// #[jsonapi(type = "posts")]
+    /// pub struct PostResource {
+    ///     pub id: i64,
+    ///     pub author: Relationship<UserResource>,
+    ///     pub comments: Relationship<Vec<CommentResource>>,
+    /// }
+    ///
+    /// impl From<&Post> for PostResource {
+    ///     fn from(post: &Post) -> Self {
+    ///         Self {
+    ///             id: post.id,
+    ///             author: Relationship::of(&post.user),
+    ///             comments: Relationship::of(&post.comments),
+    ///         }
+    ///     }
+    /// }
+    /// ```
+    #[cfg(feature = "database")]
+    pub fn of<'a, L>(relation: &'a L) -> Self
+    where
+        T: RelationshipData,
+        L: ModelRelation<Data<T::Resource> = T>,
+        T::Resource: From<&'a L::Model>,
+    {
+        Self::of_with(relation, T::Resource::from)
+    }
+
+    /// Like [`of`](Self::of), but converts each loaded model with `map`, for resources that need
+    /// more than the model, such as the current user:
+    ///
+    /// ```ignore
+    /// author: Relationship::of_with(&post.user, |user| UserResource::for_viewer(user, viewer)),
+    /// ```
+    #[cfg(feature = "database")]
+    pub fn of_with<'a, L, R>(relation: &'a L, map: impl FnMut(&'a L::Model) -> R) -> Self
+    where
+        L: ModelRelation<Data<R> = T>,
+    {
+        Self::when_loaded(relation.map_loaded(map))
+    }
+
     /// Whether the relationship isn't loaded.
     pub const fn is_not_loaded(&self) -> bool {
         matches!(self, Self::NotLoaded)
@@ -242,6 +308,64 @@ impl<T> Relationship<T> {
             Self::NotLoaded => None,
         }
     }
+}
+
+/// A model relation that [`Relationship::of`] and [`Relationship::of_with`] read: one of
+/// laravel-rust's relation fields, such as `BelongsTo` or `HasMany`.
+#[cfg(feature = "database")]
+pub trait ModelRelation {
+    /// The loaded item: the related model, or for a relation with a join row, the model and its
+    /// row.
+    type Model;
+
+    /// What the relation converts to: `R` for a relation to one model, `Vec<R>` for many.
+    type Data<R>;
+
+    /// The loaded models converted with `map`, or `None` when the relation isn't loaded.
+    fn map_loaded<'a, R>(&'a self, map: impl FnMut(&'a Self::Model) -> R) -> Option<Self::Data<R>>;
+}
+
+#[cfg(feature = "database")]
+macro_rules! model_relations {
+    (one: $($one:ident),*; many: $($many:ident),*; many_with_join: $($join:ident),*) => {
+        $(
+            impl<M> ModelRelation for laravel::model::$one<M> {
+                type Model = M;
+                type Data<R> = R;
+
+                fn map_loaded<'a, R>(&'a self, mut map: impl FnMut(&'a M) -> R) -> Option<R> {
+                    self.try_loaded().map(|model| map(model))
+                }
+            }
+        )*
+        $(
+            impl<M: laravel::model::Model> ModelRelation for laravel::model::$many<M> {
+                type Model = M;
+                type Data<R> = Vec<R>;
+
+                fn map_loaded<'a, R>(&'a self, map: impl FnMut(&'a M) -> R) -> Option<Vec<R>> {
+                    self.try_loaded().map(|models| models.iter().map(map).collect())
+                }
+            }
+        )*
+        $(
+            impl<M, J: laravel::model::JoinItem<M>> ModelRelation for laravel::model::$join<M, J> {
+                type Model = J::Item;
+                type Data<R> = Vec<R>;
+
+                fn map_loaded<'a, R>(&'a self, map: impl FnMut(&'a J::Item) -> R) -> Option<Vec<R>> {
+                    self.try_loaded().map(|items| items.iter().map(map).collect())
+                }
+            }
+        )*
+    };
+}
+
+#[cfg(feature = "database")]
+model_relations! {
+    one: BelongsTo, HasOne, HasOneThrough, MorphOne, MorphTo;
+    many: HasMany, HasManyThrough, MorphMany;
+    many_with_join: BelongsToMany, MorphToMany, MorphedByMany
 }
 
 impl<T> From<T> for Relationship<T> {

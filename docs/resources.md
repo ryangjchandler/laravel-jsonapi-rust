@@ -56,7 +56,7 @@ The attribute renders inside `attributes`, next to the resource object's own `ty
 
 Implement `From` for your model, then map collections with `collection` (like `PostResource::collection($posts)`) or a paginator's `map`.
 
-`Relationship::when_loaded` plays the role of Laravel's `whenLoaded`. A relationship that wasn't eager-loaded is left out of the document instead of triggering a query:
+`Relationship::of` plays the role of Laravel's `whenLoaded`. Pass it a model's relation, and it converts each loaded model with the resource's `From` implementation. A relation that wasn't eager-loaded is left out of the document instead of triggering a query:
 
 ```rust
 impl From<&Post> for PostResource {
@@ -65,14 +65,22 @@ impl From<&Post> for PostResource {
             id: post.id,
             title: post.title.clone(),
             // ...
-            author: Relationship::when_loaded(post.user.try_loaded().map(UserResource::from)),
-            comments: Relationship::when_loaded(
-                post.comments.try_loaded().map(CommentResource::collection),
-            ),
+            author: Relationship::of(&post.user),         // Relationship<UserResource>
+            comments: Relationship::of(&post.comments),   // Relationship<Vec<CommentResource>>
         }
     }
 }
 ```
+
+It works with every laravel-rust relation: `BelongsTo`, `HasOne`, `HasOneThrough`, `MorphOne`, and `MorphTo` give one resource, and `HasMany`, `HasManyThrough`, `MorphMany`, `BelongsToMany`, `MorphToMany`, and `MorphedByMany` give a `Vec`. It needs the crate's `database` feature.
+
+When a resource needs more than the model, convert with your own closure using `of_with`:
+
+```rust
+author: Relationship::of_with(&post.user, |user| UserResource::for_viewer(user, viewer)),
+```
+
+For data that doesn't come from a relation, `Relationship::when_loaded(option)` takes an `Option` directly.
 
 ## Responses
 

@@ -1,6 +1,8 @@
+use app::http::resources::{CommentResource, UserResource};
 use app::models::{Comment, Post, Status, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel_jsonapi::{Relationship, When};
 
 async fn seed() -> laravel::Result<(User, Post)> {
     let taylor = create!(User {
@@ -104,9 +106,16 @@ async fn writing_needs_a_token_and_valid_input(app: Application) -> laravel::Res
         .json(json!({ "title": "Second", "body": "Again.", "status": "draft" }))
         .await;
     response.assert_status(201);
+    let doc = response.json();
+    assert_eq!(doc["data"]["attributes"]["published_at"], serde_json::Value::Null);
+    // `store` loads only the author, so the comments relationship is left out.
     assert_eq!(
-        response.json()["data"]["attributes"]["published_at"],
-        serde_json::Value::Null
+        doc["data"]["relationships"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["author"]
     );
     Ok(())
 }
@@ -184,6 +193,25 @@ async fn the_feed_is_a_cursor_page(app: Application) -> laravel::Result<()> {
     assert_eq!(
         schema["properties"]["meta"]["required"],
         json!(["path", "per_page", "next_cursor", "prev_cursor"])
+    );
+    Ok(())
+}
+
+#[laravel::test(app = app::testing)]
+async fn relationships_convert_model_relations(_app: Application) -> laravel::Result<()> {
+    let (taylor, mut post) = seed().await?;
+    let comments: Relationship<Vec<CommentResource>> = Relationship::of(&post.comments);
+    assert!(comments.is_not_loaded());
+
+    post.load((Post::user, Post::comments)).await?;
+    let comments: Relationship<Vec<CommentResource>> = Relationship::of(&post.comments);
+    assert_eq!(comments.as_loaded().map(Vec::len), Some(1));
+
+    // `of_with` converts with the closure, here showing the author their own email.
+    let author = Relationship::of_with(&post.user, |user| UserResource::for_viewer(user, Some(taylor.id)));
+    assert_eq!(
+        author.as_loaded().unwrap().email,
+        When::Present("taylor@example.com".to_owned())
     );
     Ok(())
 }

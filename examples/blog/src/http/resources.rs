@@ -48,7 +48,7 @@ impl From<&Comment> for CommentResource {
             id: comment.id,
             body: comment.body.clone(),
             created_at: comment.created_at,
-            author: Relationship::when_loaded(comment.user.try_loaded().map(UserResource::from)),
+            author: Relationship::of(&comment.user),
         }
     }
 }
@@ -90,8 +90,8 @@ impl From<&Post> for PostResource {
             body: post.body.clone(),
             status: post.status,
             published_at: post.published_at,
-            author: Relationship::when_loaded(post.user.try_loaded().map(UserResource::from)),
-            comments: Relationship::when_loaded(post.comments.try_loaded().map(CommentResource::collection)),
+            author: Relationship::of(&post.user),
+            comments: Relationship::of(&post.comments),
         }
     }
 }
