@@ -116,6 +116,15 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             .rename
             .clone()
             .unwrap_or_else(|| rename(&rust_name, container.rename_all.as_deref(), false));
+        if name == "type" || name == "id" {
+            return Err(syn::Error::new_spanned(
+                field,
+                format!(
+                    "`{name}` is reserved by JSON:API and can't name an attribute or relationship; \
+                     rename it with `#[jsonapi(rename = \"...\")]`"
+                ),
+            ));
+        }
         let is_relationship = attrs.relationship || last_segment(&field.ty).as_deref() == Some("Relationship");
         if is_relationship {
             relationships.push((field, name));

@@ -2,7 +2,7 @@
 
 ```toml
 [dependencies]
-laravel-jsonapi = "0.0.1"
+laravel-jsonapi = "0.0.2"
 ```
 
 Enable the `database` feature for `CursorPage`, which needs `laravel-rust`'s database support.

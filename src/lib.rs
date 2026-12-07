@@ -37,6 +37,30 @@ pub use crate::schema::{SchemaGenerator, ToSchema};
 pub use laravel_jsonapi_macros::ToSchema;
 
 /// Derives a JSON:API resource: [`Resource`] and [`JsonApiResource`].
+///
+/// `type` and `id` are reserved by JSON:API, so an attribute or relationship with either name
+/// doesn't compile:
+///
+/// ```compile_fail
+/// # use laravel_jsonapi::JsonApiResource;
+/// #[derive(JsonApiResource)]
+/// struct PostResource {
+///     id: u64,
+///     #[jsonapi(rename = "type")]
+///     kind: String,
+/// }
+/// ```
+///
+/// ```compile_fail
+/// # use laravel_jsonapi::JsonApiResource;
+/// #[derive(JsonApiResource)]
+/// struct PostResource {
+///     #[jsonapi(id)]
+///     slug: String,
+///     #[jsonapi(attribute)]
+///     id: u64,
+/// }
+/// ```
 pub use laravel_jsonapi_macros::JsonApiResource;
 
 /// Documents a handler from its argument and return types, and its doc comment.

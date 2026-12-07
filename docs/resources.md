@@ -37,9 +37,9 @@ Container options:
 | `links = path::to::fn` | `fn(&Self) -> serde_json::Map<String, Value>` for the resource's `links` |
 | `meta = path::to::fn` | `fn(&Self) -> impl Serialize` for the resource's `meta` |
 
-Field options are `#[jsonapi(id)]`, `#[jsonapi(rename = "...")]`, `#[jsonapi(skip)]`, `#[jsonapi(relationship)]`, and `#[jsonapi(attribute)]`. Use `#[jsonapi(attribute)]` to treat a field named `id` as an attribute.
+Field options are `#[jsonapi(id)]`, `#[jsonapi(rename = "...")]`, `#[jsonapi(skip)]`, `#[jsonapi(relationship)]`, and `#[jsonapi(attribute)]`. Use `#[jsonapi(attribute, rename = "...")]` to treat a field named `id` as an attribute.
 
-`type` and `id` are reserved by JSON:API, so don't rename an attribute or relationship to either of them.
+`type` and `id` are reserved by JSON:API, so an attribute or relationship with either name is a compile error. Rename the field with `#[jsonapi(rename = "...")]`.
 
 ## Building resources from models
 
