@@ -69,14 +69,6 @@ pub trait JsonApiResource: Resource + Sized {
     /// The attribute names, for documenting sparse fieldsets.
     fn field_names() -> Vec<&'static str>;
 
-    /// Converts each item into this resource, like Laravel's `PostResource::collection($posts)`.
-    fn collection<M>(items: impl IntoIterator<Item = M>) -> Vec<Self>
-    where
-        Self: From<M>,
-    {
-        items.into_iter().map(Self::from).collect()
-    }
-
     /// The reference to the resource object's component, defining it on first use.
     fn reference(generator: &mut SchemaGenerator) -> Schema {
         if !generator.has(Self::schema_name()) {
@@ -601,6 +593,74 @@ fn gather(
     }
 }
 
+/// Models that a resource's `collection`, such as `PostResource::collection(posts)`, converts into
+/// resources `R`, each with `R: From<&Model>`. `#[derive(JsonApiResource)]` adds `collection`.
+///
+/// | Models | Resources |
+/// | --- | --- |
+/// | `Vec<M>`, `&Vec<M>`, `&[M]` | `Vec<R>` |
+/// | `Paginator<M>` | `Paginator<R>` |
+/// | `SimplePaginator<M>` | `SimplePaginator<R>` |
+/// | `CursorPaginator<M>` | `CursorPage<R>`, with the `database` feature |
+///
+/// To convert an iterator, map it yourself: `posts.iter().map(PostResource::from).collect()`.
+pub trait IntoResources<R> {
+    /// The resources, in the document type that matches the models.
+    type Output;
+
+    /// Converts each model into a resource.
+    fn into_resources(self) -> Self::Output;
+}
+
+impl<M, R: for<'a> From<&'a M>> IntoResources<R> for Vec<M> {
+    type Output = Vec<R>;
+
+    fn into_resources(self) -> Vec<R> {
+        self.iter().map(R::from).collect()
+    }
+}
+
+impl<'a, M, R: From<&'a M>> IntoResources<R> for &'a [M] {
+    type Output = Vec<R>;
+
+    fn into_resources(self) -> Vec<R> {
+        self.iter().map(R::from).collect()
+    }
+}
+
+impl<'a, M, R: From<&'a M>> IntoResources<R> for &'a Vec<M> {
+    type Output = Vec<R>;
+
+    fn into_resources(self) -> Vec<R> {
+        self.iter().map(R::from).collect()
+    }
+}
+
+impl<M, R: for<'a> From<&'a M>> IntoResources<R> for laravel::pagination::Paginator<M> {
+    type Output = laravel::pagination::Paginator<R>;
+
+    fn into_resources(self) -> Self::Output {
+        self.map(|model| R::from(&model))
+    }
+}
+
+impl<M, R: for<'a> From<&'a M>> IntoResources<R> for laravel::pagination::SimplePaginator<M> {
+    type Output = laravel::pagination::SimplePaginator<R>;
+
+    fn into_resources(self) -> Self::Output {
+        self.map(|model| R::from(&model))
+    }
+}
+
+#[cfg(feature = "database")]
+impl<M, R: for<'a> From<&'a M>> IntoResources<R> for laravel::pagination::CursorPaginator<M> {
+    type Output = CursorPage<R>;
+
+    fn into_resources(self) -> Self::Output {
+        CursorPage::from(self.map(|model| R::from(&model)))
+    }
+}
+
 /// The primary data of a document.
 pub enum Primary<'a> {
     /// One resource, or `null`.
@@ -649,7 +709,7 @@ impl Default for TopLevelSchema {
 }
 
 /// What a [`JsonApi`] response may hold: a resource, an `Option` of one, a `Vec` of them, a
-/// `Paginator` of them, a [`CursorPage`] of them, or a type of your own.
+/// `Paginator` or `SimplePaginator` of them, a `CursorPage` of them, or a type of your own.
 ///
 /// A type of your own, such as a page your application paginates itself, implements
 /// [`top_level`](Self::top_level) to add its `meta` and `links`, and the schema hooks to document
@@ -785,6 +845,55 @@ impl<R: JsonApiResource> Document for laravel::pagination::Paginator<R> {
             Parameter::new("page", ParameterLocation::Query, Schema::integer().example(1))
                 .description("The page number, starting at 1."),
         );
+    }
+}
+
+impl<R: JsonApiResource> Document for laravel::pagination::SimplePaginator<R> {
+    type Resource = R;
+    const KIND: DocumentKind = DocumentKind::Paginated;
+
+    fn primary(&self) -> Primary<'_> {
+        Primary::Many(self.items().iter().map(|resource| resource as &dyn Resource).collect())
+    }
+
+    fn top_level(&self, meta: &mut Map<String, Value>, links: &mut Map<String, Value>) {
+        meta.insert(
+            "page".to_owned(),
+            json!({ "currentPage": self.current_page(), "perPage": self.per_page() }),
+        );
+        links.insert("first".to_owned(), Value::String(self.url(1)));
+        links.insert(
+            "prev".to_owned(),
+            self.previous_page_url().map_or(Value::Null, Value::String),
+        );
+        links.insert(
+            "next".to_owned(),
+            self.next_page_url().map_or(Value::Null, Value::String),
+        );
+    }
+
+    fn schema_suffix() -> &'static str {
+        "SimplePage"
+    }
+
+    fn top_level_schema(_: &mut SchemaGenerator) -> TopLevelSchema {
+        let link = || Schema::string().format("uri");
+        let page = Schema::object()
+            .property("currentPage", Schema::integer(), true)
+            .property("perPage", Schema::integer(), true);
+        TopLevelSchema {
+            meta: Schema::object().property("page", page, true),
+            meta_required: true,
+            links: Schema::object()
+                .property("first", link(), true)
+                .property("prev", link().nullable(), true)
+                .property("next", link().nullable(), true),
+            links_required: true,
+        }
+    }
+
+    fn describe(context: &mut OperationContext<'_>) {
+        <laravel::pagination::Paginator<R> as Document>::describe(context);
     }
 }
 

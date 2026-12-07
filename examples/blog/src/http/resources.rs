@@ -95,9 +95,3 @@ impl From<&Post> for PostResource {
         }
     }
 }
-
-impl From<Post> for PostResource {
-    fn from(post: Post) -> Self {
-        Self::from(&post)
-    }
-}

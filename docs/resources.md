@@ -54,7 +54,16 @@ The attribute renders inside `attributes`, next to the resource object's own `ty
 
 ## Building resources from models
 
-Implement `From` for your model, then map collections with `collection` (like `PostResource::collection($posts)`) or a paginator's `map`.
+Implement `From<&Post>` for your resource. Build one resource with `PostResource::from(&post)`, and many with `PostResource::collection(posts)`, like Laravel's `PostResource::collection($posts)`. `collection` keeps the shape of what you pass it:
+
+| Models | Resources |
+| --- | --- |
+| `Paginator<Post>` | `Paginator<PostResource>` |
+| `SimplePaginator<Post>` | `SimplePaginator<PostResource>` |
+| `CursorPaginator<Post>` | `CursorPage<PostResource>` (with the `database` feature) |
+| `Vec<Post>`, `&Vec<Post>`, `&[Post]` | `Vec<PostResource>` |
+
+For an iterator, map it yourself: `posts.iter().map(PostResource::from).collect()`.
 
 `Relationship::of` plays the role of Laravel's `whenLoaded`. Pass it a model's relation, and it converts each loaded model with the resource's `From` implementation. A relation that wasn't eager-loaded is left out of the document instead of triggering a query:
 
@@ -90,13 +99,14 @@ Return a `JsonApi<D>`. `D` may be:
 - an `Option` of a resource (`data: null` when `None`)
 - a `Vec` of resources
 - a `laravel::pagination::Paginator` of resources, which adds `meta.page` and `first`, `last`, `prev`, and `next` links
-- a `CursorPage` of resources, built from a `CursorPaginator` with `CursorPage::from`, which adds `meta.path`, `meta.per_page`, `meta.next_cursor`, `meta.prev_cursor`, and `prev` and `next` links. It needs the crate's `database` feature.
+- a `SimplePaginator` of resources, which adds `meta.page` with `currentPage` and `perPage`, and `first`, `prev`, and `next` links
+- a `CursorPage` of resources, built from a `CursorPaginator`, which adds `meta.path`, `meta.per_page`, `meta.next_cursor`, `meta.prev_cursor`, and `prev` and `next` links. It needs the crate's `database` feature.
 - a type of your own that implements `Document` (see [Your own documents](#your-own-documents))
 
 ```rust
 pub async fn index() -> laravel::Result<JsonApi<Paginator<PostResource>>> {
     let posts = Post::query().with(Post::user).paginate(15).await?;
-    Ok(JsonApi::new(posts.map(PostResource::from)))
+    Ok(JsonApi::new(PostResource::collection(posts)))
 }
 
 pub async fn store(/* ... */) -> laravel::Result<JsonApi<PostResource, 201>> {

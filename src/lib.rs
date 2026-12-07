@@ -29,8 +29,8 @@ pub use crate::format::Format;
 #[cfg(feature = "database")]
 pub use crate::jsonapi::{CursorPage, ModelRelation};
 pub use crate::jsonapi::{
-    Document, DocumentKind, DocumentQuery, InvalidInclude, JsonApi, JsonApiResource, Primary, Related, Relationship,
-    RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When,
+    Document, DocumentKind, DocumentQuery, IntoResources, InvalidInclude, JsonApi, JsonApiResource, Primary, Related,
+    Relationship, RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When,
 };
 pub use crate::schema::{SchemaGenerator, ToSchema};
 

@@ -126,7 +126,7 @@ async fn the_api_is_documented_from_its_code(app: Application) {
 
     assert_eq!(doc["info"]["title"], "Blog API");
     let paths: Vec<&String> = doc["paths"].as_object().unwrap().keys().collect();
-    assert_eq!(paths, ["/posts", "/posts/{post}", "/feed", "/me"]);
+    assert_eq!(paths, ["/posts", "/posts/{post}", "/feed", "/latest", "/me"]);
 
     // Routes behind `Authenticate` use the token scheme and can be unauthenticated.
     let store = &doc["paths"]["/posts"]["post"];
@@ -212,6 +212,64 @@ async fn relationships_convert_model_relations(_app: Application) -> laravel::Re
     assert_eq!(
         author.as_loaded().unwrap().email,
         When::Present("taylor@example.com".to_owned())
+    );
+    Ok(())
+}
+
+#[laravel::test(app = app::testing)]
+async fn the_latest_posts_are_a_simple_page(app: Application) -> laravel::Result<()> {
+    let (taylor, _) = seed().await?;
+    for title in ["Two", "Three"] {
+        create!(Post {
+            user: &taylor,
+            title,
+            body: "...",
+            status: Status::Draft,
+            published_at: None::<laravel::time::Timestamp>
+        })
+        .await?;
+    }
+
+    let doc = app.get("/api/latest").await.assert_ok().json();
+    let titles: Vec<&str> = doc["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|post| post["attributes"]["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Three", "Two"]);
+    assert_eq!(doc["meta"], json!({ "page": { "currentPage": 1, "perPage": 2 } }));
+    assert_eq!(doc["links"]["prev"], serde_json::Value::Null);
+    assert!(doc["links"]["first"].as_str().unwrap().ends_with("/api/latest?page=1"));
+    assert!(doc["links"]["next"].as_str().unwrap().ends_with("/api/latest?page=2"));
+
+    // The last page has no next page.
+    let doc = app.get("/api/latest?page=2").await.assert_ok().json();
+    assert_eq!(doc["data"][0]["attributes"]["title"], "Hello, world");
+    assert_eq!(doc["links"]["next"], serde_json::Value::Null);
+    assert!(doc["links"]["prev"].as_str().unwrap().ends_with("/api/latest?page=1"));
+
+    let api = app.get("/docs/api.json").await.json();
+    let latest = &api["paths"]["/latest"]["get"];
+    assert_eq!(
+        latest["responses"]["200"]["content"]["application/vnd.api+json"]["schema"]["$ref"],
+        "#/components/schemas/PostResourceSimplePageDocument"
+    );
+    assert!(
+        latest["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "page")
+    );
+    let schema = &api["components"]["schemas"]["PostResourceSimplePageDocument"];
+    assert_eq!(
+        schema["properties"]["meta"]["properties"]["page"]["required"],
+        json!(["currentPage", "perPage"])
+    );
+    assert_eq!(
+        schema["properties"]["links"]["required"],
+        json!(["first", "prev", "next"])
     );
     Ok(())
 }

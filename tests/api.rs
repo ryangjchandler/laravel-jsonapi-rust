@@ -106,6 +106,12 @@ mod posts {
         }
     }
 
+    impl From<&Post> for PostResource {
+        fn from(post: &Post) -> Self {
+            resource(post.clone())
+        }
+    }
+
     #[laravel::input]
     #[derive(ToSchema)]
     #[validate(anyone)]
@@ -774,5 +780,37 @@ async fn sparse_fields_can_leave_relationships_and_included_can_come_last(app: A
             "included": [{ "type": "users", "id": "1", "attributes": { "name": "Taylor" } }],
         })
         .to_string()
+    );
+}
+
+#[laravel::test(app = app)]
+async fn collection_keeps_the_shape_of_the_models(_app: Application) {
+    use laravel::pagination::Paginator;
+    use posts::{Post, PostResource};
+
+    let models = vec![
+        Post {
+            id: 5,
+            title: "Five".into(),
+        },
+        Post {
+            id: 6,
+            title: "Six".into(),
+        },
+    ];
+    let ids = |resources: &[PostResource]| resources.iter().map(|post| post.id).collect::<Vec<_>>();
+
+    // A paginator stays a paginator, with its page numbers.
+    let page: Paginator<PostResource> = PostResource::collection(Paginator::new(models.clone(), 12, 2, 3));
+    assert_eq!(ids(page.items()), [5, 6]);
+    assert_eq!((page.current_page(), page.last_page(), page.total()), (3, 6, 12));
+
+    // A borrowed `Vec`, a slice, and an owned `Vec` become a `Vec`.
+    let borrowed: Vec<PostResource> = PostResource::collection(&models);
+    let slice: Vec<PostResource> = PostResource::collection(&models[1..]);
+    let owned: Vec<PostResource> = PostResource::collection(models);
+    assert_eq!(
+        (ids(&borrowed), ids(&slice), ids(&owned)),
+        (vec![5, 6], vec![6], vec![5, 6])
     );
 }

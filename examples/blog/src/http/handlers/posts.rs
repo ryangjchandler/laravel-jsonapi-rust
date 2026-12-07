@@ -1,6 +1,6 @@
 use laravel::http::NoContent;
 use laravel::model::{create, update};
-use laravel::pagination::Paginator;
+use laravel::pagination::{Paginator, SimplePaginator};
 use laravel::prelude::*;
 use laravel::validation::Sometimes;
 use laravel_jsonapi::{CursorPage, JsonApi, ToSchema, operation};
@@ -32,7 +32,7 @@ pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<JsonAp
     }
     let posts = query.paginate(filters.per_page).await?;
 
-    Ok(JsonApi::new(posts.map(PostResource::from)))
+    Ok(JsonApi::new(PostResource::collection(posts)))
 }
 
 /// The post feed
@@ -42,7 +42,17 @@ pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<JsonAp
 pub async fn feed() -> laravel::Result<JsonApi<CursorPage<PostResource>>> {
     let posts = Post::query().order_by(Post::id.desc()).cursor_paginate(2).await?;
 
-    Ok(JsonApi::new(CursorPage::from(posts.map(PostResource::from))))
+    Ok(JsonApi::new(PostResource::collection(posts)))
+}
+
+/// The latest posts
+///
+/// The newest posts, two at a time, without counting every post.
+#[operation]
+pub async fn latest() -> laravel::Result<JsonApi<SimplePaginator<PostResource>>> {
+    let posts = Post::query().order_by(Post::id.desc()).simple_paginate(2).await?;
+
+    Ok(JsonApi::new(PostResource::collection(posts)))
 }
 
 /// Show a post
@@ -50,7 +60,7 @@ pub async fn feed() -> laravel::Result<JsonApi<CursorPage<PostResource>>> {
 pub async fn show(mut post: Post) -> laravel::Result<JsonApi<PostResource>> {
     post.load((Post::user, Post::comments.with(Comment::user))).await?;
 
-    Ok(JsonApi::new(PostResource::from(post)))
+    Ok(JsonApi::new(PostResource::from(&post)))
 }
 
 #[laravel::input(fills = Post)]
@@ -83,7 +93,7 @@ pub async fn store(
     .await?;
     post.load(Post::user).await?;
 
-    Ok(JsonApi::created(PostResource::from(post)))
+    Ok(JsonApi::created(PostResource::from(&post)))
 }
 
 #[laravel::input(fills = Post)]
@@ -109,7 +119,7 @@ pub async fn update(
     laravel::abort_unless(post.user_id == user.id, 403)?;
     update!(post { ..input }).await?;
 
-    Ok(JsonApi::new(PostResource::from(post)))
+    Ok(JsonApi::new(PostResource::from(&post)))
 }
 
 /// Delete a post
