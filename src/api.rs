@@ -5,7 +5,7 @@ use std::sync::Arc;
 use laravel::config::Config;
 use laravel::container::{Inject, Registrar};
 use laravel::foundation::ServiceProvider;
-use laravel::http::{IntoResponse, Response};
+use laravel::http::{IntoMiddleware, IntoResponse, MiddlewareGroup, Response};
 use laravel::routing::{RouteInfo, RouteTable};
 
 use crate::describe::{self, OperationContext};
@@ -72,6 +72,7 @@ pub struct Api {
     document_transformers: Vec<Arc<DocumentTransformer>>,
     operation_transformers: Vec<Arc<OperationTransformer>>,
     tags: Vec<Tag>,
+    middleware: MiddlewareGroup,
 }
 
 impl Default for Api {
@@ -114,6 +115,7 @@ impl Api {
             document_transformers: Vec::new(),
             operation_transformers: Vec::new(),
             tags: Vec::new(),
+            middleware: MiddlewareGroup::new(),
         }
     }
 
@@ -218,6 +220,13 @@ impl Api {
         self
     }
 
+    /// Adds middleware to the documentation routes, such as caching headers or authentication.
+    #[must_use]
+    pub fn middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.middleware = self.middleware.with(middleware);
+        self
+    }
+
     /// Changes the generated document, after everything else.
     #[must_use]
     pub fn transform(mut self, transform: impl Fn(&mut OpenApi) + Send + Sync + 'static) -> Self {
@@ -302,6 +311,15 @@ impl Api {
                 describe_identity(&mut operation, route, entry, method, &path);
                 for transform in &self.operation_transformers {
                     transform(route, &mut operation);
+                }
+                // A transformer that removed `include` leaves nothing for the 400 to describe.
+                if !operation.parameters.iter().any(|parameter| parameter.name == "include")
+                    && operation
+                        .responses
+                        .get("400")
+                        .is_some_and(|response| response.description == "Invalid include")
+                {
+                    operation.responses.shift_remove("400");
                 }
                 document
                     .paths
@@ -419,9 +437,12 @@ impl ServiceProvider for Api {
         };
         if served {
             let (ui_path, json_path) = (self.ui_path.clone(), self.json_path.clone());
+            let middleware = self.middleware.clone();
             app.routing().routes(move |route| {
-                route.get(&ui_path, ui);
-                route.get(&json_path, document);
+                route.middleware(middleware).group(|route| {
+                    route.get(&ui_path, ui);
+                    route.get(&json_path, document);
+                });
             });
         }
     }

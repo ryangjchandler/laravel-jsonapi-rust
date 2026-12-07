@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::describe::{DescribeResponse, OperationContext};
+use crate::encoding::Encoding;
 use crate::openapi::{Parameter, ParameterLocation, Response, Schema};
 use crate::schema::{SchemaGenerator, ToSchema};
 
@@ -489,8 +490,38 @@ pub enum DocumentKind {
     Paginated,
 }
 
-/// What a [`JsonApi`] response may hold: a resource, an `Option` of one, a `Vec` of them, or a
-/// `Paginator` of them.
+/// The schema of a document's top-level `meta` and `links`, which [`Document::top_level_schema`]
+/// returns.
+#[derive(Debug, Clone)]
+pub struct TopLevelSchema {
+    /// The schema of `meta`.
+    pub meta: Schema,
+    /// Whether every document has `meta`.
+    pub meta_required: bool,
+    /// The schema of `links`.
+    pub links: Schema,
+    /// Whether every document has `links`.
+    pub links_required: bool,
+}
+
+impl Default for TopLevelSchema {
+    /// Optional `meta` of any shape, and optional `links` of URLs.
+    fn default() -> Self {
+        Self {
+            meta: Schema::object(),
+            meta_required: false,
+            links: Schema::map(Schema::string().format("uri")),
+            links_required: false,
+        }
+    }
+}
+
+/// What a [`JsonApi`] response may hold: a resource, an `Option` of one, a `Vec` of them, a
+/// `Paginator` of them, a [`CursorPage`] of them, or a type of your own.
+///
+/// A type of your own, such as a page your application paginates itself, implements
+/// [`top_level`](Self::top_level) to add its `meta` and `links`, and the schema hooks to document
+/// them.
 pub trait Document: Send {
     /// The type of the primary resources.
     type Resource: JsonApiResource;
@@ -504,6 +535,40 @@ pub trait Document: Send {
     /// Adds top-level `meta` and `links`, such as a paginator's page links.
     fn top_level(&self, meta: &mut Map<String, Value>, links: &mut Map<String, Value>) {
         let _ = (meta, links);
+    }
+
+    /// Whether the document has `links` even when it's empty, as `"links": {}`.
+    fn keep_empty_links(&self) -> bool {
+        false
+    }
+
+    /// Whether the document has `meta` even when it's empty, as `"meta": {}`.
+    fn keep_empty_meta(&self) -> bool {
+        false
+    }
+
+    /// The suffix of the document's schema component, such as `Collection` in
+    /// `PostResourceCollectionDocument`. Give each `Document` type its own suffix, because
+    /// documents with the same resource and suffix share a component.
+    fn schema_suffix() -> &'static str {
+        match Self::KIND {
+            DocumentKind::Single => "",
+            DocumentKind::Nullable => "Nullable",
+            DocumentKind::Collection => "Collection",
+            DocumentKind::Paginated => "Page",
+        }
+    }
+
+    /// The schema of the document's top-level `meta` and `links`.
+    fn top_level_schema(generator: &mut SchemaGenerator) -> TopLevelSchema {
+        let _ = generator;
+        TopLevelSchema::default()
+    }
+
+    /// Adds what the document reads from the request to the operation, such as a page
+    /// parameter.
+    fn describe(context: &mut OperationContext<'_>) {
+        let _ = context;
     }
 }
 
@@ -563,6 +628,138 @@ impl<R: JsonApiResource> Document for laravel::pagination::Paginator<R> {
             self.next_page_url().map_or(Value::Null, Value::String),
         );
     }
+
+    fn top_level_schema(_: &mut SchemaGenerator) -> TopLevelSchema {
+        let link = || Schema::string().format("uri");
+        let page = Schema::object()
+            .property("currentPage", Schema::integer(), true)
+            .property("perPage", Schema::integer(), true)
+            .property("lastPage", Schema::integer(), true)
+            .property("total", Schema::integer(), true);
+        TopLevelSchema {
+            meta: Schema::object().property("page", page, true),
+            meta_required: true,
+            links: Schema::object()
+                .property("first", link(), true)
+                .property("last", link(), true)
+                .property("prev", link().nullable(), true)
+                .property("next", link().nullable(), true),
+            links_required: true,
+        }
+    }
+
+    fn describe(context: &mut OperationContext<'_>) {
+        context.operation.set_parameter(
+            Parameter::new("page", ParameterLocation::Query, Schema::integer().example(1))
+                .description("The page number, starting at 1."),
+        );
+    }
+}
+
+/// A page from a cursor paginator, as a document: the page's resources, with `path`, `per_page`,
+/// `next_cursor`, and `prev_cursor` in `meta`, and `prev` and `next` in `links` when there are
+/// such pages. A page without either keeps an empty `links`.
+///
+/// ```no_run
+/// # use laravel_jsonapi::{CursorPage, JsonApi, JsonApiResource};
+/// # #[derive(JsonApiResource)] #[jsonapi(type = "posts")] struct PostResource { id: u64 }
+/// # async fn page() -> laravel::pagination::CursorPaginator<PostResource> { unimplemented!() }
+/// async fn index() -> JsonApi<CursorPage<PostResource>> {
+///     JsonApi::new(CursorPage::from(page().await))
+/// }
+/// ```
+#[cfg(feature = "database")]
+#[derive(Debug, Clone)]
+pub struct CursorPage<R> {
+    items: Vec<R>,
+    meta: Map<String, Value>,
+    links: Map<String, Value>,
+}
+
+#[cfg(feature = "database")]
+impl<R> From<laravel::pagination::CursorPaginator<R>> for CursorPage<R> {
+    fn from(paginator: laravel::pagination::CursorPaginator<R>) -> Self {
+        let mut items = Vec::new();
+        // The paginator keeps its path and page size private; its serialized form has them.
+        let page = serde_json::to_value(paginator.map(|item| items.push(item))).unwrap_or_default();
+        let field = |name: &str| page.get(name).cloned().unwrap_or(Value::Null);
+        let mut meta = Map::new();
+        for name in ["path", "per_page", "next_cursor", "prev_cursor"] {
+            meta.insert(name.to_owned(), field(name));
+        }
+        let mut links = Map::new();
+        for (name, field_name) in [("prev", "prev_page_url"), ("next", "next_page_url")] {
+            if let url @ Value::String(_) = field(field_name) {
+                links.insert(name.to_owned(), url);
+            }
+        }
+        Self { items, meta, links }
+    }
+}
+
+#[cfg(feature = "database")]
+impl<R> CursorPage<R> {
+    /// The resources on this page.
+    pub fn items(&self) -> &[R] {
+        &self.items
+    }
+}
+
+#[cfg(feature = "database")]
+impl<R: JsonApiResource> Document for CursorPage<R> {
+    type Resource = R;
+    const KIND: DocumentKind = DocumentKind::Collection;
+
+    fn primary(&self) -> Primary<'_> {
+        Primary::Many(self.items.iter().map(|resource| resource as &dyn Resource).collect())
+    }
+
+    fn top_level(&self, meta: &mut Map<String, Value>, links: &mut Map<String, Value>) {
+        meta.extend(self.meta.clone());
+        links.extend(self.links.clone());
+    }
+
+    fn keep_empty_links(&self) -> bool {
+        true
+    }
+
+    fn schema_suffix() -> &'static str {
+        "CursorPage"
+    }
+
+    fn top_level_schema(_: &mut SchemaGenerator) -> TopLevelSchema {
+        let link = || Schema::string().format("uri");
+        TopLevelSchema {
+            meta: Schema::object()
+                .property("path", Schema::string(), true)
+                .property("per_page", Schema::integer(), true)
+                .property("next_cursor", Schema::string().nullable(), true)
+                .property("prev_cursor", Schema::string().nullable(), true),
+            meta_required: true,
+            links: Schema::object()
+                .property("prev", link(), false)
+                .property("next", link(), false),
+            links_required: true,
+        }
+    }
+
+    fn describe(context: &mut OperationContext<'_>) {
+        context.operation.set_parameter(
+            Parameter::new("cursor", ParameterLocation::Query, Schema::string())
+                .description("The cursor of the page to fetch, from `meta.next_cursor` or `meta.prev_cursor`."),
+        );
+    }
+}
+
+/// What a [`JsonApi`] response does with an `include` path that isn't one of its resource's
+/// relationships.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UnknownIncludes {
+    /// Respond with a `400` error document, as the JSON:API specification asks.
+    #[default]
+    Reject,
+    /// Leave the path out and render the rest of the document.
+    Ignore,
 }
 
 /// A JSON:API response with status `STATUS`, which defaults to `200`.
@@ -592,6 +789,9 @@ pub struct JsonApi<D, const STATUS: u16 = 200> {
     data: D,
     meta: Map<String, Value>,
     links: Map<String, Value>,
+    query: Option<DocumentQuery>,
+    unknown_includes: UnknownIncludes,
+    encoding: Option<Encoding>,
 }
 
 impl<D> JsonApi<D> {
@@ -601,15 +801,29 @@ impl<D> JsonApi<D> {
             data,
             meta: Map::new(),
             links: Map::new(),
+            query: None,
+            unknown_includes: UnknownIncludes::Reject,
+            encoding: None,
         }
     }
 
     /// A `201 Created` document with this primary data.
     pub fn created(data: D) -> JsonApi<D, 201> {
+        let Self {
+            data,
+            meta,
+            links,
+            query,
+            unknown_includes,
+            encoding,
+        } = Self::new(data);
         JsonApi {
             data,
-            meta: Map::new(),
-            links: Map::new(),
+            meta,
+            links,
+            query,
+            unknown_includes,
+            encoding,
         }
     }
 }
@@ -628,6 +842,31 @@ impl<D, const STATUS: u16> JsonApi<D, STATUS> {
         self
     }
 
+    /// Renders for this query instead of the request's `include` and `fields[type]`.
+    pub fn with_query(mut self, query: DocumentQuery) -> Self {
+        self.query = Some(query);
+        self
+    }
+
+    /// Leaves out `include` paths that aren't relationships instead of responding with a `400`.
+    pub fn ignore_unknown_includes(mut self) -> Self {
+        self.unknown_includes = UnknownIncludes::Ignore;
+        self
+    }
+
+    /// Sets what happens to `include` paths that aren't relationships.
+    pub fn unknown_includes(mut self, unknown_includes: UnknownIncludes) -> Self {
+        self.unknown_includes = unknown_includes;
+        self
+    }
+
+    /// Encodes this response's JSON with `encoding` instead of the
+    /// [default](crate::encoding::set_default).
+    pub fn encoding(mut self, encoding: Encoding) -> Self {
+        self.encoding = Some(encoding);
+        self
+    }
+
     /// The primary data.
     pub fn into_inner(self) -> D {
         self.data
@@ -642,9 +881,27 @@ impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
     /// Fails when the query includes a relationship the resource doesn't have.
     pub fn render(&self, query: &DocumentQuery) -> Result<Value, InvalidInclude> {
         let allowed = D::Resource::include_paths(MAX_INCLUDE_DEPTH);
-        if let Some(unknown) = query.include.iter().find(|path| !allowed.contains(path)) {
-            return Err(InvalidInclude(unknown.clone()));
-        }
+        let filtered;
+        let query = match self.unknown_includes {
+            UnknownIncludes::Reject => {
+                if let Some(unknown) = query.include.iter().find(|path| !allowed.contains(path)) {
+                    return Err(InvalidInclude(unknown.clone()));
+                }
+                query
+            }
+            UnknownIncludes::Ignore => {
+                filtered = DocumentQuery {
+                    include: query
+                        .include
+                        .iter()
+                        .filter(|path| allowed.contains(path))
+                        .cloned()
+                        .collect(),
+                    fields: query.fields.clone(),
+                };
+                &filtered
+            }
+        };
 
         let mut document = Map::new();
         let mut included = IndexMap::new();
@@ -674,10 +931,10 @@ impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
         let mut meta = self.meta.clone();
         let mut links = self.links.clone();
         self.data.top_level(&mut meta, &mut links);
-        if !links.is_empty() {
+        if !links.is_empty() || self.data.keep_empty_links() {
             document.insert("links".to_owned(), Value::Object(links));
         }
-        if !meta.is_empty() {
+        if !meta.is_empty() || self.data.keep_empty_meta() {
             document.insert("meta".to_owned(), Value::Object(meta));
         }
         Ok(Value::Object(document))
@@ -693,18 +950,23 @@ fn request_query() -> String {
         .unwrap_or_default()
 }
 
-fn json_api_response(status: u16, body: &Value) -> laravel::http::Response {
+fn json_api_response(status: u16, body: &Value, encoding: Encoding) -> laravel::http::Response {
     use laravel::http::IntoResponse as _;
 
     let status = laravel::http::StatusCode::from_u16(status).unwrap_or(laravel::http::StatusCode::OK);
-    let body = serde_json::to_vec(body).expect("a JSON value always serializes");
+    let body = crate::encoding::to_vec(body, encoding);
     (status, [(laravel::http::header::CONTENT_TYPE, MEDIA_TYPE)], body).into_response()
 }
 
 impl<D: Document, const STATUS: u16> laravel::http::IntoResponse for JsonApi<D, STATUS> {
     fn into_response(self) -> laravel::http::Response {
-        match self.render(&DocumentQuery::parse(&request_query())) {
-            Ok(document) => json_api_response(STATUS, &document),
+        let encoding = self.encoding.unwrap_or_else(crate::encoding::default);
+        let query = match &self.query {
+            Some(query) => self.render(query),
+            None => self.render(&DocumentQuery::parse(&request_query())),
+        };
+        match query {
+            Ok(document) => json_api_response(STATUS, &document, encoding),
             Err(error) => json_api_response(
                 400,
                 &json!({
@@ -715,6 +977,7 @@ impl<D: Document, const STATUS: u16> laravel::http::IntoResponse for JsonApi<D, 
                         "source": { "parameter": "include" },
                     }],
                 }),
+                encoding,
             ),
         }
     }
@@ -733,7 +996,6 @@ pub fn document_schema<D: Document>(generator: &mut SchemaGenerator) -> Schema {
     let mut seen = vec![D::Resource::TYPE];
     D::Resource::collect_related(generator, &mut seen, &mut related);
 
-    let link = || Schema::string().format("uri");
     let mut document = Schema::object().property("data", data, true);
     if !related.is_empty() {
         let item = if related.len() == 1 {
@@ -750,43 +1012,15 @@ pub fn document_schema<D: Document>(generator: &mut SchemaGenerator) -> Schema {
             false,
         );
     }
-    if D::KIND == DocumentKind::Paginated {
-        let page = Schema::object()
-            .property("currentPage", Schema::integer(), true)
-            .property("perPage", Schema::integer(), true)
-            .property("lastPage", Schema::integer(), true)
-            .property("total", Schema::integer(), true);
-        document = document
-            .property("meta", Schema::object().property("page", page, true), true)
-            .property(
-                "links",
-                Schema::object()
-                    .property("first", link(), true)
-                    .property("last", link(), true)
-                    .property("prev", link().nullable(), true)
-                    .property("next", link().nullable(), true),
-                true,
-            );
-    } else {
-        document = document
-            .property("meta", Schema::object(), false)
-            .property("links", Schema::map(link()), false);
-    }
+    let top = D::top_level_schema(generator);
     document
+        .property("meta", top.meta, top.meta_required)
+        .property("links", top.links, top.links_required)
 }
 
 impl<D: Document, const STATUS: u16> DescribeResponse for JsonApi<D, STATUS> {
     fn describe(context: &mut OperationContext<'_>) {
-        let name = format!(
-            "{}{}Document",
-            D::Resource::schema_name(),
-            match D::KIND {
-                DocumentKind::Single => "",
-                DocumentKind::Nullable => "Nullable",
-                DocumentKind::Collection => "Collection",
-                DocumentKind::Paginated => "Page",
-            }
-        );
+        let name = format!("{}{}Document", D::Resource::schema_name(), D::schema_suffix());
         let schema = if context.generator.has(&name) {
             Schema::reference(&name)
         } else {
@@ -838,12 +1072,7 @@ impl<D: Document, const STATUS: u16> DescribeResponse for JsonApi<D, STATUS> {
             );
         }
 
-        if D::KIND == DocumentKind::Paginated {
-            context.operation.set_parameter(
-                Parameter::new("page", ParameterLocation::Query, Schema::integer().example(1))
-                    .description("The page number, starting at 1."),
-            );
-        }
+        D::describe(context);
     }
 }
 

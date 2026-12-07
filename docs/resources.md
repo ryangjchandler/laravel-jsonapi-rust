@@ -39,6 +39,8 @@ Container options:
 
 Field options are `#[jsonapi(id)]`, `#[jsonapi(rename = "...")]`, `#[jsonapi(skip)]`, `#[jsonapi(relationship)]`, and `#[jsonapi(attribute)]`. Use `#[jsonapi(attribute)]` to treat a field named `id` as an attribute.
 
+`type` and `id` are reserved by JSON:API, so don't rename an attribute or relationship to either of them.
+
 ## Building resources from models
 
 Implement `From` for your model, then map collections with `collection` (like `PostResource::collection($posts)`) or a paginator's `map`.
@@ -69,6 +71,8 @@ Return a `JsonApi<D>`. `D` may be:
 - an `Option` of a resource (`data: null` when `None`)
 - a `Vec` of resources
 - a `laravel::pagination::Paginator` of resources, which adds `meta.page` and `first`, `last`, `prev`, and `next` links
+- a `CursorPage` of resources, built from a `CursorPaginator` with `CursorPage::from`, which adds `meta.path`, `meta.per_page`, `meta.next_cursor`, `meta.prev_cursor`, and `prev` and `next` links. It needs the crate's `database` feature.
+- a type of your own that implements `Document` (see [Your own documents](#your-own-documents))
 
 ```rust
 pub async fn index() -> laravel::Result<JsonApi<Paginator<PostResource>>> {
@@ -85,5 +89,28 @@ Add top-level members with `.meta("key", value)` and `.link("self", url)`. Respo
 
 Every response honours the request's query string:
 
-- `?include=author,comments.author` adds the related resources to `included`, deduplicated by type and ID, up to 3 levels deep. An unknown path is a `400` JSON:API error document.
+- `?include=author,comments.author` adds the related resources to `included`, deduplicated by type and ID, up to 3 levels deep. An unknown path is a `400` JSON:API error document, unless the response calls `.ignore_unknown_includes()`, which drops unknown paths instead.
 - `?fields[posts]=title,author` keeps only those attributes and relationships of each `posts` resource.
+
+To render for a query other than the request's, such as one the handler parsed itself, pass it with `.with_query(query)`.
+
+## Encoding
+
+Responses are written with `serde_json` by default. `Encoding::Php` matches PHP's `json_encode` instead: it escapes `/` and non-ASCII characters and writes floats as PHP does. That's useful when you port an API and clients compare responses byte for byte.
+
+```rust
+laravel_jsonapi::encoding::set_default(Encoding::Php); // every response, once at startup
+JsonApi::new(resource).encoding(Encoding::Php);       // one response
+```
+
+## Your own documents
+
+Implement `Document` for a page type your application paginates itself. `top_level` adds the runtime `meta` and `links`, and the schema hooks document them:
+
+- `schema_suffix()` names the schema component, such as `Page` in `PostResourcePageDocument`. Give each type its own suffix.
+- `top_level_schema(generator)` returns a `TopLevelSchema` with the schemas of `meta` and `links` and whether each is required.
+- `describe(context)` adds what the document reads from the request, such as a `page` query parameter.
+- `keep_empty_links()` and `keep_empty_meta()` keep `"links": {}` and `"meta": {}` when they're empty.
+
+`Paginator` and `CursorPage` are implemented with these hooks, so their source is a working example.
+

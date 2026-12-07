@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::validation::Sometimes;
-use laravel_jsonapi::{JsonApi, ToSchema, operation};
+use laravel_jsonapi::{CursorPage, JsonApi, ToSchema, operation};
 
 use crate::http::resources::PostResource;
 use crate::models::{Comment, Post, Status, User};
@@ -33,6 +33,16 @@ pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<JsonAp
     let posts = query.paginate(filters.per_page).await?;
 
     Ok(JsonApi::new(posts.map(PostResource::from)))
+}
+
+/// The post feed
+///
+/// The newest posts, two at a time, for infinite scrolling.
+#[operation]
+pub async fn feed() -> laravel::Result<JsonApi<CursorPage<PostResource>>> {
+    let posts = Post::query().order_by(Post::id.desc()).cursor_paginate(2).await?;
+
+    Ok(JsonApi::new(CursorPage::from(posts.map(PostResource::from))))
 }
 
 /// Show a post

@@ -117,7 +117,7 @@ async fn the_api_is_documented_from_its_code(app: Application) {
 
     assert_eq!(doc["info"]["title"], "Blog API");
     let paths: Vec<&String> = doc["paths"].as_object().unwrap().keys().collect();
-    assert_eq!(paths, ["/posts", "/posts/{post}", "/me"]);
+    assert_eq!(paths, ["/posts", "/posts/{post}", "/feed", "/me"]);
 
     // Routes behind `Authenticate` use the token scheme and can be unauthenticated.
     let store = &doc["paths"]["/posts"]["post"];
@@ -136,4 +136,54 @@ async fn the_api_is_documented_from_its_code(app: Application) {
         "every `Sometimes` field is optional: {update}"
     );
     assert_eq!(update["properties"]["title"]["maxLength"], 255);
+}
+
+#[laravel::test(app = app::testing)]
+async fn the_feed_is_a_cursor_page(app: Application) -> laravel::Result<()> {
+    let (taylor, _) = seed().await?;
+
+    // One post: no other pages, so `links` stays, empty.
+    let doc = app.get("/api/feed").await.assert_ok().json();
+    assert_eq!(doc["links"], json!({}));
+    assert_eq!(doc["meta"]["per_page"], 2);
+    assert_eq!(doc["meta"]["next_cursor"], serde_json::Value::Null);
+    assert!(doc["meta"]["path"].as_str().unwrap().ends_with("/api/feed"));
+
+    for title in ["Two", "Three"] {
+        create!(Post {
+            user: &taylor,
+            title,
+            body: "...",
+            status: Status::Draft,
+            published_at: None::<laravel::time::Timestamp>
+        })
+        .await?;
+    }
+    let doc = app.get("/api/feed").await.json();
+    assert_eq!(doc["data"].as_array().unwrap().len(), 2);
+    let next = doc["links"]["next"].as_str().unwrap().to_owned();
+    assert!(doc["meta"]["next_cursor"].is_string());
+    let path = next
+        .split_once("/api/")
+        .map(|(_, rest)| format!("/api/{rest}"))
+        .unwrap();
+    let doc = app.get(path).await.json();
+    assert_eq!(doc["data"][0]["attributes"]["title"], "Hello, world");
+    assert!(doc["links"]["prev"].is_string());
+
+    let api = app.get("/docs/api.json").await.json();
+    let feed = &api["paths"]["/feed"]["get"];
+    assert!(
+        feed["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["name"] == "cursor")
+    );
+    let schema = &api["components"]["schemas"]["PostResourceCursorPageDocument"];
+    assert_eq!(
+        schema["properties"]["meta"]["required"],
+        json!(["path", "per_page", "next_cursor", "prev_cursor"])
+    );
+    Ok(())
 }

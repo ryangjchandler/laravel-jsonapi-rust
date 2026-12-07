@@ -16,6 +16,7 @@ pub struct Options {
     operation_id: Option<String>,
     deprecated: bool,
     hidden: bool,
+    query: Vec<Type>,
 }
 
 impl Parse for Options {
@@ -36,13 +37,15 @@ impl Parse for Options {
                 options.description = Some(meta.value()?.parse::<LitStr>()?.value());
             } else if meta.path.is_ident("operation_id") || meta.path.is_ident("id") {
                 options.operation_id = Some(meta.value()?.parse::<LitStr>()?.value());
+            } else if meta.path.is_ident("query") {
+                options.query.push(meta.value()?.parse()?);
             } else if meta.path.is_ident("deprecated") {
                 options.deprecated = true;
             } else if meta.path.is_ident("hidden") || meta.path.is_ident("exclude") {
                 options.hidden = true;
             } else {
                 return Err(meta.error(
-                    "unknown `operation` option: expected `tag`, `tags`, `summary`, `description`, `operation_id`, `deprecated`, or `hidden`",
+                    "unknown `operation` option: expected `tag`, `tags`, `summary`, `description`, `operation_id`, `query`, `deprecated`, or `hidden`",
                 ));
             }
             Ok(())
@@ -97,6 +100,16 @@ pub fn expand(options: Options, function: ItemFn) -> syn::Result<TokenStream> {
         ReturnType::Type(_, ty) if nameable(ty) => quote!((&&__probe::Probe::<#ty>::new()).describe_response(context);),
         ReturnType::Type(..) => quote!(__probe::unknown_response(context);),
     };
+    let query: Vec<TokenStream> = options
+        .query
+        .iter()
+        .map(|ty| {
+            quote! {{
+                let __schema = context.generator.inline::<#ty>();
+                context.parameters_from(&__schema, ::laravel_jsonapi::openapi::ParameterLocation::Query);
+            }}
+        })
+        .collect();
     let describe = format_ident!("__laravel_jsonapi_describe_{}", name);
 
     Ok(quote! {
@@ -111,6 +124,7 @@ pub fn expand(options: Options, function: ItemFn) -> syn::Result<TokenStream> {
                 ResponseDescribed as _, ResponseUnknown as _,
             };
             #(#arguments)*
+            #(#query)*
             #response
         }
 

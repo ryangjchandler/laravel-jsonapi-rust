@@ -8,6 +8,7 @@ use crate::http::handlers::{posts, users};
 pub fn api(route: &mut Router) {
     route.get("/posts", posts::index);
     route.get("/posts/{post}", posts::show);
+    route.get("/feed", posts::feed);
 
     route.middleware(Authenticate::via::<ApiTokens>()).group(|route| {
         route.get("/me", users::me);

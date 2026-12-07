@@ -14,6 +14,7 @@
 mod api;
 mod command;
 pub mod describe;
+pub mod encoding;
 pub mod jsonapi;
 pub mod openapi;
 #[doc(hidden)]
@@ -22,9 +23,12 @@ pub mod schema;
 
 pub use crate::api::{Api, Exposure, Ui, document, schema_of, ui};
 pub use crate::describe::{DescribeArgument, DescribeResponse, OperationContext};
+pub use crate::encoding::Encoding;
+#[cfg(feature = "database")]
+pub use crate::jsonapi::CursorPage;
 pub use crate::jsonapi::{
-    Document, DocumentQuery, InvalidInclude, JsonApi, JsonApiResource, Related, Relationship, RelationshipData,
-    Resource, When,
+    Document, DocumentKind, DocumentQuery, InvalidInclude, JsonApi, JsonApiResource, Primary, Related, Relationship,
+    RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When,
 };
 pub use crate::schema::{SchemaGenerator, ToSchema};
 

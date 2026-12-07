@@ -19,7 +19,10 @@ The attribute takes options:
 ```rust
 #[operation(tag = "Writing", summary = "Create a post", operation_id = "createPost", deprecated)]
 #[operation(hidden)] // leave the route out of the document
+#[operation(query = PostFilters)] // document a query the handler parses itself
 ```
+
+`query = T` takes a type that derives `ToSchema` and lists its fields as query parameters. Use it when the handler reads the query string by hand instead of through an extractor. It can repeat, and `#[serde(rename = "filter[status]")]` names a parameter.
 
 Without options, the first paragraph of the doc comment is the summary and the rest is the description. Without a doc comment, the summary comes from the function name: `index` becomes "List", `store` becomes "Create", and `mark_as_read` becomes "Mark as read".
 

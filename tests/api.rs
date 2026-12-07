@@ -182,6 +182,100 @@ mod posts {
     pub async fn undocumented() -> &'static str {
         "no attribute"
     }
+
+    /// Ignores includes that aren't relationships, as Spatie's query builder did.
+    #[operation]
+    pub async fn lenient(Bound(post): Bound<Post>) -> JsonApi<PostResource> {
+        JsonApi::new(resource(post)).ignore_unknown_includes()
+    }
+
+    /// Renders for a query the handler chose, whatever the request asked for.
+    #[operation]
+    pub async fn fixed(Bound(post): Bound<Post>) -> JsonApi<PostResource> {
+        JsonApi::new(resource(post)).with_query(laravel_jsonapi::DocumentQuery::parse("fields[posts]=title"))
+    }
+
+    #[operation]
+    pub async fn php(Bound(post): Bound<Post>) -> JsonApi<PostResource> {
+        let mut post = resource(post);
+        post.title = "Barthélemy".into();
+        JsonApi::new(post).encoding(laravel_jsonapi::Encoding::Php)
+    }
+
+    /// A page the application paginates itself.
+    pub struct Feed(pub Vec<UserResource>);
+
+    impl laravel_jsonapi::Document for Feed {
+        type Resource = UserResource;
+        const KIND: laravel_jsonapi::DocumentKind = laravel_jsonapi::DocumentKind::Collection;
+
+        fn primary(&self) -> laravel_jsonapi::Primary<'_> {
+            laravel_jsonapi::Primary::Many(
+                self.0
+                    .iter()
+                    .map(|user| user as &dyn laravel_jsonapi::Resource)
+                    .collect(),
+            )
+        }
+
+        fn top_level(
+            &self,
+            meta: &mut serde_json::Map<String, serde_json::Value>,
+            _: &mut serde_json::Map<String, serde_json::Value>,
+        ) {
+            meta.insert("next_cursor".into(), serde_json::Value::Null);
+        }
+
+        fn keep_empty_links(&self) -> bool {
+            true
+        }
+
+        fn schema_suffix() -> &'static str {
+            "Feed"
+        }
+
+        fn top_level_schema(_: &mut laravel_jsonapi::SchemaGenerator) -> laravel_jsonapi::TopLevelSchema {
+            use laravel_jsonapi::openapi::Schema;
+            laravel_jsonapi::TopLevelSchema {
+                meta: Schema::object().property("next_cursor", Schema::string().nullable(), true),
+                meta_required: true,
+                links: Schema::object(),
+                links_required: true,
+            }
+        }
+
+        fn describe(context: &mut laravel_jsonapi::OperationContext<'_>) {
+            context
+                .operation
+                .set_parameter(laravel_jsonapi::openapi::Parameter::new(
+                    "page[cursor]",
+                    laravel_jsonapi::openapi::ParameterLocation::Query,
+                    laravel_jsonapi::openapi::Schema::string(),
+                ));
+        }
+    }
+
+    /// Query parameters the handler reads from the raw query string.
+    #[derive(ToSchema)]
+    #[allow(dead_code, reason = "only documented")]
+    pub struct UserListing {
+        /// Sort by these fields, such as `-name`.
+        pub sort: Option<String>,
+        #[serde(rename = "filter[name]")]
+        pub filter_name: Option<String>,
+    }
+
+    #[operation(query = UserListing)]
+    pub async fn users() -> JsonApi<Feed> {
+        JsonApi::new(Feed(vec![taylor(false)]))
+    }
+}
+
+#[laravel::http::middleware]
+async fn cache_docs(request: laravel::http::Request, next: laravel::http::Next) -> laravel::http::Response {
+    next.run(request)
+        .await
+        .with_header("cache-control", "public, s-maxage=60")
 }
 
 fn app() -> Application {
@@ -193,6 +287,12 @@ fn app() -> Application {
                     .title("Blog API")
                     .version("2.0.0")
                     .security("bearer", SecurityScheme::bearer())
+                    .middleware(cache_docs)
+                    .transform_operations(|route, operation| {
+                        if route.uri == "/api/posts/{post}/lenient" {
+                            operation.parameters.retain(|parameter| parameter.name != "include");
+                        }
+                    })
                     .transform(|document| document.info.description = Some("Transformed".into())),
             );
         })
@@ -205,6 +305,10 @@ fn app() -> Application {
                 route.get("/health", posts::health);
                 route.get("/secret", posts::secret);
                 route.get("/undocumented/{thing}", posts::undocumented);
+                route.get("/posts/{post}/lenient", posts::lenient);
+                route.get("/posts/{post}/fixed", posts::fixed);
+                route.get("/posts/{post}/php", posts::php);
+                route.get("/users", posts::users);
             });
             routing.web(|route| {
                 route.get("/", async || "home");
@@ -231,7 +335,19 @@ async fn the_document_describes_operations_from_their_types(app: Application) {
 
     // Only API routes, without the hidden one, relative to the API path.
     let paths: Vec<&String> = doc["paths"].as_object().unwrap().keys().collect();
-    assert_eq!(paths, ["/posts", "/posts/{post}", "/health", "/undocumented/{thing}"]);
+    assert_eq!(
+        paths,
+        [
+            "/posts",
+            "/posts/{post}",
+            "/health",
+            "/undocumented/{thing}",
+            "/posts/{post}/lenient",
+            "/posts/{post}/fixed",
+            "/posts/{post}/php",
+            "/users",
+        ]
+    );
 
     // The doc comment becomes the summary and description, and the module the tag.
     let index = &doc["paths"]["/posts"]["get"];
@@ -468,4 +584,77 @@ fn parameters(operation: &serde_json::Value) -> serde_json::Map<String, serde_js
         .iter()
         .map(|parameter| (parameter["name"].as_str().unwrap().to_owned(), parameter.clone()))
         .collect()
+}
+
+#[laravel::test(app = app)]
+async fn unknown_includes_can_be_ignored(app: Application) {
+    let doc = app
+        .get("/api/posts/3/lenient?include=editor,author,commentsCount")
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        doc["included"],
+        json!([{ "type": "users", "id": "1", "attributes": { "name": "Taylor" } }])
+    );
+}
+
+#[laravel::test(app = app)]
+async fn a_handler_can_render_for_its_own_query(app: Application) {
+    let doc = app
+        .get("/api/posts/3/fixed?include=nope&fields[posts]=status")
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(doc["data"]["attributes"], json!({ "title": "Post 3" }));
+    assert!(doc.get("included").is_none());
+}
+
+#[laravel::test(app = app)]
+async fn responses_can_encode_like_php(app: Application) {
+    let response = app.get("/api/posts/3/php").await;
+    response.assert_ok();
+    let text = response.text();
+    assert!(text.contains(r#""title":"Barth\u00e9lemy""#), "{text}");
+    assert!(text.contains(r#""self":"\/api\/posts\/3""#), "{text}");
+    assert_eq!(response.json()["data"]["attributes"]["title"], "Barthélemy");
+}
+
+#[laravel::test(app = app)]
+async fn custom_documents_keep_empty_links_and_describe_themselves(app: Application) {
+    let doc = app.get("/api/users").await.assert_ok().json();
+    assert_eq!(doc["links"], json!({}));
+    assert_eq!(doc["meta"], json!({ "next_cursor": null }));
+
+    let api = app.get("/docs/api.json").await.json();
+    let feed = &api["components"]["schemas"]["UserResourceFeedDocument"];
+    assert_eq!(feed["required"], json!(["data", "meta", "links"]));
+    assert_eq!(
+        feed["properties"]["meta"]["properties"]["next_cursor"]["type"],
+        json!(["string", "null"])
+    );
+
+    // `#[operation(query = T)]` and the document's own parameter.
+    let users = parameters(&api["paths"]["/users"]["get"]);
+    assert_eq!(users["sort"]["description"], "Sort by these fields, such as `-name`.");
+    assert!(users.contains_key("filter[name]"));
+    assert!(users.contains_key("page[cursor]"));
+}
+
+#[laravel::test(app = app)]
+async fn removing_the_include_parameter_removes_its_400(app: Application) {
+    let api = app.get("/docs/api.json").await.json();
+    assert!(api["paths"]["/posts/{post}"]["get"]["responses"]["400"].is_object());
+    let lenient = &api["paths"]["/posts/{post}/lenient"]["get"];
+    assert!(lenient["responses"].get("400").is_none(), "{lenient}");
+}
+
+#[laravel::test(app = app)]
+async fn docs_routes_run_their_middleware(app: Application) {
+    app.get("/docs/api.json")
+        .await
+        .assert_header("cache-control", "public, s-maxage=60");
+    app.get("/docs/api")
+        .await
+        .assert_header("cache-control", "public, s-maxage=60");
 }

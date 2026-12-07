@@ -17,6 +17,7 @@ Api::new()
     .ui_path("/docs")                         // default /docs/api
     .json_path("/openapi.json")               // default /docs/api.json
     .expose(Exposure::Always)                 // NonProduction (default), Always, Never
+    .middleware(RequireBasicAuth)             // wrap the documentation routes
     .transform_operations(|route, operation| {
         if route.uri.contains("/admin/") { operation.tags = vec!["Admin".into()]; }
     })
@@ -26,6 +27,8 @@ Api::new()
 ```
 
 By default, the documentation routes aren't served in production. The `api:export` command works in every environment.
+
+To serve the document from your own routes, use `Exposure::Never` and return `Api::new().generate_for(...)` from a handler you register yourself.
 
 You can also generate the document in Rust, for example in a test that guards the API contract:
 

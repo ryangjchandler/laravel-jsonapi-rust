@@ -5,6 +5,8 @@
 laravel-jsonapi = { git = "https://github.com/ryangjchandler/laravel-jsonapi-rust" }
 ```
 
+Enable the `database` feature for `CursorPage`, which needs `laravel-rust`'s database support.
+
 Register the provider in `src/app.rs`:
 
 ```rust

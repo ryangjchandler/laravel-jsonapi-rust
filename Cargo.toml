@@ -15,6 +15,8 @@ name = "laravel_jsonapi"
 
 [features]
 default = []
+# `CursorPage`, for `laravel::pagination::CursorPaginator`.
+database = ["laravel-rust/database"]
 
 [dependencies]
 laravel-rust = { version = "0.2", default-features = false }
