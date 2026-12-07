@@ -1,0 +1,71 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vitepress'
+
+const repository = 'https://github.com/ryangjchandler/laravel-jsonapi-rust'
+const logo = `data:image/svg+xml;base64,${readFileSync(new URL('./logo.svg', import.meta.url)).toString('base64')}`
+
+export default defineConfig({
+  srcDir: '../docs',
+  // `docs/README.md` is the table of contents on GitHub; on the site, the sidebar replaces it.
+  srcExclude: ['README.md'],
+  rewrites: {
+    'introduction.md': 'index.md',
+  },
+  title: 'Laravel JSON:API for Rust',
+  description: 'JSON:API resources and automatic OpenAPI documentation for Laravel Rust applications.',
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: logo }],
+    ['meta', { name: 'theme-color', content: '#f53003' }],
+  ],
+  lastUpdated: true,
+  vite: {
+    // `docs` has no `node_modules` above it, so resolve Vue from the site's own dependencies.
+    resolve: {
+      alias: [{ find: /^vue($|\/)/, replacement: `${fileURLToPath(new URL('../node_modules/vue', import.meta.url))}$1` }],
+    },
+  },
+  themeConfig: {
+    logo,
+    siteTitle: 'Laravel JSON:API',
+    nav: [
+      { text: 'Guide', link: '/installation', activeMatch: '^/(?!$)' },
+      { text: 'crates.io', link: 'https://crates.io/crates/laravel-jsonapi' },
+      { text: 'docs.rs', link: 'https://docs.rs/laravel-jsonapi' },
+    ],
+    sidebar: [
+      {
+        text: 'Getting started',
+        items: [
+          { text: 'Introduction', link: '/' },
+          { text: 'Installation', link: '/installation' },
+        ],
+      },
+      {
+        text: 'Building your API',
+        items: [
+          { text: 'JSON:API resources', link: '/resources' },
+          { text: 'Schemas from types', link: '/schemas' },
+          { text: 'Documenting handlers', link: '/operations' },
+        ],
+      },
+      {
+        text: 'Reference',
+        items: [{ text: 'Configuration', link: '/configuration' }],
+      },
+    ],
+    search: {
+      provider: 'local',
+    },
+    outline: { level: [2, 3], label: 'On this page' },
+    editLink: {
+      pattern: `${repository}/edit/main/docs/:path`,
+      text: 'Edit this page on GitHub',
+    },
+    socialLinks: [{ icon: 'github', link: repository }],
+    footer: {
+      message: 'Released under the MIT License.',
+      copyright: 'Copyright © 2026 Ryan Chandler',
+    },
+  },
+})

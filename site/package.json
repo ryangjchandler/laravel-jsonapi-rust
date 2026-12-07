@@ -1,0 +1,17 @@
+{
+  "name": "laravel-jsonapi-docs",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview",
+    "start": "node server.js"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

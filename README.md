@@ -47,6 +47,7 @@ Then open `/docs/api` in your application.
 ## Documentation
 
 - [Overview and table of contents](docs/README.md)
+- [Introduction](docs/introduction.md)
 - [Installation](docs/installation.md)
 - [JSON:API resources](docs/resources.md)
 - [Schemas from types](docs/schemas.md)
