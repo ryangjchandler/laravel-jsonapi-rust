@@ -37,9 +37,20 @@ Container options:
 | `links = path::to::fn` | `fn(&Self) -> serde_json::Map<String, Value>` for the resource's `links` |
 | `meta = path::to::fn` | `fn(&Self) -> impl Serialize` for the resource's `meta` |
 
-Field options are `#[jsonapi(id)]`, `#[jsonapi(rename = "...")]`, `#[jsonapi(skip)]`, `#[jsonapi(relationship)]`, and `#[jsonapi(attribute)]`. Use `#[jsonapi(attribute, rename = "...")]` to treat a field named `id` as an attribute.
+Field options are `#[jsonapi(id)]`, `#[jsonapi(rename = "...")]`, `#[jsonapi(skip)]`, `#[jsonapi(relationship)]`, `#[jsonapi(attribute)]`, and `#[jsonapi(allow_reserved)]`. Use `#[jsonapi(attribute, rename = "...")]` to treat a field named `id` as an attribute.
 
-`type` and `id` are reserved by JSON:API, so an attribute or relationship with either name is a compile error. Rename the field with `#[jsonapi(rename = "...")]`.
+`type` and `id` are reserved by JSON:API, so an attribute or relationship with either name is a compile error. Rename the field with `#[jsonapi(rename = "...")]`. When clients already read an attribute with one of these names, such as an API you're porting from PHP, keep it with `allow_reserved`:
+
+```rust
+/// The type of the airport.
+#[jsonapi(rename = "type", allow_reserved)]
+pub kind: AirportType,
+
+#[jsonapi(attribute, allow_reserved)] // a field named `id` as an `id` attribute
+pub id: u64,
+```
+
+The attribute renders inside `attributes`, next to the resource object's own `type` and `id`, and the schema lists it. Relationships can't use the reserved names, even with `allow_reserved`.
 
 ## Building resources from models
 
@@ -101,6 +112,18 @@ Responses are written with `serde_json` by default. `Encoding::Php` matches PHP'
 ```rust
 laravel_jsonapi::encoding::set_default(Encoding::Php); // every response, once at startup
 JsonApi::new(resource).encoding(Encoding::Php);       // one response
+```
+
+Two more settings help match a PHP API byte for byte:
+
+- `.id_before_type()` writes each resource object's `id` before its `type`, in `data` and `included`.
+- `.empty_links_as_array()` writes empty `links` that a document keeps, such as a `CursorPage` without cursors, as `[]` instead of `{}`. The OpenAPI document still describes `links` as an object.
+
+```rust
+JsonApi::new(CursorPage::from(page))
+    .encoding(Encoding::Php)
+    .id_before_type()
+    .empty_links_as_array()
 ```
 
 ## Your own documents

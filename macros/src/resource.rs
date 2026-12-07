@@ -22,6 +22,7 @@ struct FieldAttrs {
     relationship: bool,
     attribute: bool,
     skip: bool,
+    allow_reserved: bool,
     rename: Option<String>,
 }
 
@@ -92,9 +93,11 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
                     attrs.skip = true;
                 } else if meta.path.is_ident("rename") {
                     attrs.rename = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else if meta.path.is_ident("allow_reserved") {
+                    attrs.allow_reserved = true;
                 } else {
                     return Err(meta.error(
-                        "unknown `jsonapi` field option: expected `id`, `relationship`, `attribute`, `skip`, or `rename`",
+                        "unknown `jsonapi` field option: expected `id`, `relationship`, `attribute`, `skip`, `rename`, or `allow_reserved`",
                     ));
                 }
                 Ok(())
@@ -116,16 +119,20 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             .rename
             .clone()
             .unwrap_or_else(|| rename(&rust_name, container.rename_all.as_deref(), false));
-        if name == "type" || name == "id" {
-            return Err(syn::Error::new_spanned(
-                field,
-                format!(
-                    "`{name}` is reserved by JSON:API and can't name an attribute or relationship; \
-                     rename it with `#[jsonapi(rename = \"...\")]`"
-                ),
-            ));
-        }
         let is_relationship = attrs.relationship || last_segment(&field.ty).as_deref() == Some("Relationship");
+        if (name == "type" || name == "id") && (is_relationship || !attrs.allow_reserved) {
+            let message = if is_relationship {
+                format!(
+                    "`{name}` is reserved by JSON:API and can't name a relationship; rename it with `#[jsonapi(rename = \"...\")]`"
+                )
+            } else {
+                format!(
+                    "`{name}` is reserved by JSON:API; rename the attribute with `#[jsonapi(rename = \"...\")]`, \
+                     or keep the name with `#[jsonapi(allow_reserved)]`"
+                )
+            };
+            return Err(syn::Error::new_spanned(field, message));
+        }
         if is_relationship {
             relationships.push((field, name));
         } else {

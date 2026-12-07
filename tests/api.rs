@@ -269,6 +269,35 @@ mod posts {
     pub async fn users() -> JsonApi<Feed> {
         JsonApi::new(Feed(vec![taylor(false)]))
     }
+
+    pub async fn users_php() -> JsonApi<Feed> {
+        JsonApi::new(Feed(vec![taylor(false)])).empty_links_as_array()
+    }
+
+    /// An airport, whose attributes keep the reserved names a PHP API used.
+    #[derive(JsonApiResource)]
+    #[jsonapi(type = "airports")]
+    pub struct AirportResource {
+        #[jsonapi(id)]
+        pub ident: String,
+        /// The type of the airport.
+        #[jsonapi(rename = "type", allow_reserved)]
+        pub kind: String,
+        #[jsonapi(attribute, allow_reserved)]
+        pub id: u64,
+        pub manager: Relationship<UserResource>,
+    }
+
+    #[operation]
+    pub async fn airport() -> JsonApi<AirportResource> {
+        JsonApi::new(AirportResource {
+            ident: "EGLL".into(),
+            kind: "large_airport".into(),
+            id: 2434,
+            manager: Relationship::loaded(taylor(false)),
+        })
+        .id_before_type()
+    }
 }
 
 #[laravel::http::middleware]
@@ -309,6 +338,8 @@ fn app() -> Application {
                 route.get("/posts/{post}/fixed", posts::fixed);
                 route.get("/posts/{post}/php", posts::php);
                 route.get("/users", posts::users);
+                route.get("/users/php", posts::users_php);
+                route.get("/airports/egll", posts::airport);
             });
             routing.web(|route| {
                 route.get("/", async || "home");
@@ -346,6 +377,8 @@ async fn the_document_describes_operations_from_their_types(app: Application) {
             "/posts/{post}/fixed",
             "/posts/{post}/php",
             "/users",
+            "/users/php",
+            "/airports/egll",
         ]
     );
 
@@ -657,4 +690,45 @@ async fn docs_routes_run_their_middleware(app: Application) {
     app.get("/docs/api")
         .await
         .assert_header("cache-control", "public, s-maxage=60");
+}
+
+#[laravel::test(app = app)]
+async fn reserved_attribute_names_can_be_allowed(app: Application) {
+    let response = app.get("/api/airports/egll?include=manager").await;
+    response.assert_ok();
+    assert_eq!(
+        response.json(),
+        json!({
+            "data": {
+                "id": "EGLL",
+                "type": "airports",
+                "attributes": { "type": "large_airport", "id": 2434 },
+                "relationships": { "manager": { "data": { "type": "users", "id": "1" } } },
+            },
+            "included": [{ "id": "1", "type": "users", "attributes": { "name": "Taylor" } }],
+        })
+    );
+    // `id_before_type` writes `id` first in the primary and included resource objects.
+    let text = response.text();
+    assert!(
+        text.starts_with(r#"{"data":{"id":"EGLL","type":"airports","attributes":{"type":"large_airport","id":2434}"#),
+        "{text}"
+    );
+    assert!(text.contains(r#""included":[{"id":"1","type":"users""#), "{text}");
+
+    let api = app.get("/docs/api.json").await.json();
+    let airport = &api["components"]["schemas"]["AirportResource"]["properties"];
+    assert_eq!(airport["type"], json!({ "type": "string", "const": "airports" }));
+    assert_eq!(airport["attributes"]["required"], json!(["type", "id"]));
+    assert_eq!(
+        airport["attributes"]["properties"]["type"]["description"],
+        "The type of the airport."
+    );
+    assert_eq!(airport["attributes"]["properties"]["id"]["type"], "integer");
+}
+
+#[laravel::test(app = app)]
+async fn kept_empty_links_can_render_as_an_array(app: Application) {
+    let doc = app.get("/api/users/php").await.assert_ok().json();
+    assert_eq!(doc["links"], json!([]));
 }

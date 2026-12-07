@@ -38,27 +38,39 @@ pub use laravel_jsonapi_macros::ToSchema;
 
 /// Derives a JSON:API resource: [`Resource`] and [`JsonApiResource`].
 ///
-/// `type` and `id` are reserved by JSON:API, so an attribute or relationship with either name
-/// doesn't compile:
+/// `type` and `id` are reserved by JSON:API, so an attribute with either name doesn't compile
+/// unless it opts in with `allow_reserved`:
 ///
 /// ```compile_fail
 /// # use laravel_jsonapi::JsonApiResource;
 /// #[derive(JsonApiResource)]
-/// struct PostResource {
+/// struct AirportResource {
 ///     id: u64,
 ///     #[jsonapi(rename = "type")]
 ///     kind: String,
 /// }
 /// ```
 ///
-/// ```compile_fail
+/// ```
 /// # use laravel_jsonapi::JsonApiResource;
 /// #[derive(JsonApiResource)]
-/// struct PostResource {
-///     #[jsonapi(id)]
-///     slug: String,
-///     #[jsonapi(attribute)]
+/// struct AirportResource {
 ///     id: u64,
+///     #[jsonapi(rename = "type", allow_reserved)]
+///     kind: String,
+/// }
+/// ```
+///
+/// A relationship can't use them, even with `allow_reserved`:
+///
+/// ```compile_fail
+/// # use laravel_jsonapi::{JsonApiResource, Relationship};
+/// # #[derive(JsonApiResource)] struct UserResource { id: u64 }
+/// #[derive(JsonApiResource)]
+/// struct AirportResource {
+///     id: u64,
+///     #[jsonapi(rename = "type", allow_reserved)]
+///     owner: Relationship<UserResource>,
 /// }
 /// ```
 pub use laravel_jsonapi_macros::JsonApiResource;

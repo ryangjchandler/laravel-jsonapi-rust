@@ -409,11 +409,17 @@ impl std::fmt::Display for InvalidInclude {
 impl std::error::Error for InvalidInclude {}
 
 /// Renders a resource object, keeping only the fields the request asked for.
-fn render(resource: &dyn Resource, query: &DocumentQuery) -> Value {
+fn render(resource: &dyn Resource, query: &DocumentQuery, id_first: bool) -> Value {
     let kind = resource.resource_type();
     let mut object = Map::new();
-    object.insert("type".to_owned(), Value::String(kind.to_owned()));
-    object.insert("id".to_owned(), Value::String(resource.resource_id()));
+    let id = Value::String(resource.resource_id());
+    if id_first {
+        object.insert("id".to_owned(), id);
+        object.insert("type".to_owned(), Value::String(kind.to_owned()));
+    } else {
+        object.insert("type".to_owned(), Value::String(kind.to_owned()));
+        object.insert("id".to_owned(), id);
+    }
 
     let attributes: Map<String, Value> = resource
         .resource_attributes()
@@ -448,6 +454,7 @@ fn gather(
     prefix: &str,
     query: &DocumentQuery,
     included: &mut IndexMap<(String, String), Value>,
+    id_first: bool,
 ) {
     for (name, related) in resource.resource_relationships() {
         let path = if prefix.is_empty() {
@@ -462,9 +469,9 @@ fn gather(
         for child in related.resources() {
             let key = (child.resource_type().to_owned(), child.resource_id());
             if !included.contains_key(&key) {
-                included.insert(key, render(child, query));
+                included.insert(key, render(child, query, id_first));
             }
-            gather(child, &path, query, included);
+            gather(child, &path, query, included, id_first);
         }
     }
 }
@@ -792,6 +799,8 @@ pub struct JsonApi<D, const STATUS: u16 = 200> {
     query: Option<DocumentQuery>,
     unknown_includes: UnknownIncludes,
     encoding: Option<Encoding>,
+    id_first: bool,
+    empty_links_as_array: bool,
 }
 
 impl<D> JsonApi<D> {
@@ -804,6 +813,8 @@ impl<D> JsonApi<D> {
             query: None,
             unknown_includes: UnknownIncludes::Reject,
             encoding: None,
+            id_first: false,
+            empty_links_as_array: false,
         }
     }
 
@@ -816,6 +827,8 @@ impl<D> JsonApi<D> {
             query,
             unknown_includes,
             encoding,
+            id_first,
+            empty_links_as_array,
         } = Self::new(data);
         JsonApi {
             data,
@@ -824,6 +837,8 @@ impl<D> JsonApi<D> {
             query,
             unknown_includes,
             encoding,
+            id_first,
+            empty_links_as_array,
         }
     }
 }
@@ -864,6 +879,20 @@ impl<D, const STATUS: u16> JsonApi<D, STATUS> {
     /// [default](crate::encoding::set_default).
     pub fn encoding(mut self, encoding: Encoding) -> Self {
         self.encoding = Some(encoding);
+        self
+    }
+
+    /// Writes each resource object's `id` before its `type`, as some PHP packages do.
+    pub fn id_before_type(mut self) -> Self {
+        self.id_first = true;
+        self
+    }
+
+    /// Writes empty top-level `links` that the document keeps, such as a `CursorPage`'s
+    /// without cursors, as `[]` instead of `{}`, as PHP encodes an empty array. The OpenAPI
+    /// document still describes `links` as an object.
+    pub fn empty_links_as_array(mut self) -> Self {
+        self.empty_links_as_array = true;
         self
     }
 
@@ -908,19 +937,24 @@ impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
         let primary = match self.data.primary() {
             Primary::One(resource) => {
                 if let Some(resource) = resource {
-                    gather(resource, "", query, &mut included);
+                    gather(resource, "", query, &mut included, self.id_first);
                     included.shift_remove(&(resource.resource_type().to_owned(), resource.resource_id()));
                 }
-                resource.map_or(Value::Null, |resource| render(resource, query))
+                resource.map_or(Value::Null, |resource| render(resource, query, self.id_first))
             }
             Primary::Many(resources) => {
                 for resource in &resources {
-                    gather(*resource, "", query, &mut included);
+                    gather(*resource, "", query, &mut included, self.id_first);
                 }
                 for resource in &resources {
                     included.shift_remove(&(resource.resource_type().to_owned(), resource.resource_id()));
                 }
-                Value::Array(resources.into_iter().map(|resource| render(resource, query)).collect())
+                Value::Array(
+                    resources
+                        .into_iter()
+                        .map(|resource| render(resource, query, self.id_first))
+                        .collect(),
+                )
             }
         };
         document.insert("data".to_owned(), primary);
@@ -931,8 +965,15 @@ impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
         let mut meta = self.meta.clone();
         let mut links = self.links.clone();
         self.data.top_level(&mut meta, &mut links);
-        if !links.is_empty() || self.data.keep_empty_links() {
+        if !links.is_empty() {
             document.insert("links".to_owned(), Value::Object(links));
+        } else if self.data.keep_empty_links() {
+            let empty = if self.empty_links_as_array {
+                Value::Array(Vec::new())
+            } else {
+                Value::Object(links)
+            };
+            document.insert("links".to_owned(), empty);
         }
         if !meta.is_empty() || self.data.keep_empty_meta() {
             document.insert("meta".to_owned(), Value::Object(meta));
