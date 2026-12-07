@@ -67,4 +67,4 @@ cargo run -- serve          # then open http://127.0.0.1:8000/docs/api
 
 ## License
 
-MIT
+MIT. See [LICENSE.md](LICENSE.md).
