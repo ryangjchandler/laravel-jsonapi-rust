@@ -409,11 +409,18 @@ impl std::fmt::Display for InvalidInclude {
 impl std::error::Error for InvalidInclude {}
 
 /// Renders a resource object, keeping only the fields the request asked for.
-fn render(resource: &dyn Resource, query: &DocumentQuery, id_first: bool) -> Value {
+/// How resource objects are written, from the [`JsonApi`] settings.
+#[derive(Debug, Clone, Copy, Default)]
+struct RenderOptions {
+    id_first: bool,
+    fields_attributes_only: bool,
+}
+
+fn render(resource: &dyn Resource, query: &DocumentQuery, options: RenderOptions) -> Value {
     let kind = resource.resource_type();
     let mut object = Map::new();
     let id = Value::String(resource.resource_id());
-    if id_first {
+    if options.id_first {
         object.insert("id".to_owned(), id);
         object.insert("type".to_owned(), Value::String(kind.to_owned()));
     } else {
@@ -433,7 +440,7 @@ fn render(resource: &dyn Resource, query: &DocumentQuery, id_first: bool) -> Val
     let relationships: Map<String, Value> = resource
         .resource_relationships()
         .into_iter()
-        .filter(|(name, _)| query.wants(kind, name))
+        .filter(|(name, _)| options.fields_attributes_only || query.wants(kind, name))
         .filter_map(|(name, related)| Some((name.to_owned(), json!({ "data": related.linkage()? }))))
         .collect();
     if !relationships.is_empty() {
@@ -454,7 +461,7 @@ fn gather(
     prefix: &str,
     query: &DocumentQuery,
     included: &mut IndexMap<(String, String), Value>,
-    id_first: bool,
+    options: RenderOptions,
 ) {
     for (name, related) in resource.resource_relationships() {
         let path = if prefix.is_empty() {
@@ -469,9 +476,9 @@ fn gather(
         for child in related.resources() {
             let key = (child.resource_type().to_owned(), child.resource_id());
             if !included.contains_key(&key) {
-                included.insert(key, render(child, query, id_first));
+                included.insert(key, render(child, query, options));
             }
-            gather(child, &path, query, included, id_first);
+            gather(child, &path, query, included, options);
         }
     }
 }
@@ -799,8 +806,9 @@ pub struct JsonApi<D, const STATUS: u16 = 200> {
     query: Option<DocumentQuery>,
     unknown_includes: UnknownIncludes,
     encoding: Option<Encoding>,
-    id_first: bool,
+    options: RenderOptions,
     empty_links_as_array: bool,
+    included_last: bool,
 }
 
 impl<D> JsonApi<D> {
@@ -813,8 +821,9 @@ impl<D> JsonApi<D> {
             query: None,
             unknown_includes: UnknownIncludes::Reject,
             encoding: None,
-            id_first: false,
+            options: RenderOptions::default(),
             empty_links_as_array: false,
+            included_last: false,
         }
     }
 
@@ -827,8 +836,9 @@ impl<D> JsonApi<D> {
             query,
             unknown_includes,
             encoding,
-            id_first,
+            options,
             empty_links_as_array,
+            included_last,
         } = Self::new(data);
         JsonApi {
             data,
@@ -837,8 +847,9 @@ impl<D> JsonApi<D> {
             query,
             unknown_includes,
             encoding,
-            id_first,
+            options,
             empty_links_as_array,
+            included_last,
         }
     }
 }
@@ -884,7 +895,22 @@ impl<D, const STATUS: u16> JsonApi<D, STATUS> {
 
     /// Writes each resource object's `id` before its `type`, as some PHP packages do.
     pub fn id_before_type(mut self) -> Self {
-        self.id_first = true;
+        self.options.id_first = true;
+        self
+    }
+
+    /// Applies `fields[type]` to attributes only, so every relationship stays in the resource
+    /// object, as some PHP packages do. By default, the specification's behaviour, `fields[type]`
+    /// also leaves out the relationships it doesn't list.
+    pub fn sparse_fields_attributes_only(mut self) -> Self {
+        self.options.fields_attributes_only = true;
+        self
+    }
+
+    /// Writes `included` after `links` and `meta` instead of right after `data`, as some PHP
+    /// packages do.
+    pub fn included_last(mut self) -> Self {
+        self.included_last = true;
         self
     }
 
@@ -937,14 +963,14 @@ impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
         let primary = match self.data.primary() {
             Primary::One(resource) => {
                 if let Some(resource) = resource {
-                    gather(resource, "", query, &mut included, self.id_first);
+                    gather(resource, "", query, &mut included, self.options);
                     included.shift_remove(&(resource.resource_type().to_owned(), resource.resource_id()));
                 }
-                resource.map_or(Value::Null, |resource| render(resource, query, self.id_first))
+                resource.map_or(Value::Null, |resource| render(resource, query, self.options))
             }
             Primary::Many(resources) => {
                 for resource in &resources {
-                    gather(*resource, "", query, &mut included, self.id_first);
+                    gather(*resource, "", query, &mut included, self.options);
                 }
                 for resource in &resources {
                     included.shift_remove(&(resource.resource_type().to_owned(), resource.resource_id()));
@@ -952,14 +978,17 @@ impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
                 Value::Array(
                     resources
                         .into_iter()
-                        .map(|resource| render(resource, query, self.id_first))
+                        .map(|resource| render(resource, query, self.options))
                         .collect(),
                 )
             }
         };
         document.insert("data".to_owned(), primary);
-        if !included.is_empty() {
-            document.insert("included".to_owned(), Value::Array(included.into_values().collect()));
+        let included = (!included.is_empty()).then(|| Value::Array(included.into_values().collect()));
+        if !self.included_last
+            && let Some(included) = &included
+        {
+            document.insert("included".to_owned(), included.clone());
         }
 
         let mut meta = self.meta.clone();
@@ -977,6 +1006,11 @@ impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
         }
         if !meta.is_empty() || self.data.keep_empty_meta() {
             document.insert("meta".to_owned(), Value::Object(meta));
+        }
+        if self.included_last
+            && let Some(included) = included
+        {
+            document.insert("included".to_owned(), included);
         }
         Ok(Value::Object(document))
     }

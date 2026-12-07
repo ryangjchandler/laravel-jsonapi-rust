@@ -101,7 +101,7 @@ Add top-level members with `.meta("key", value)` and `.link("self", url)`. Respo
 Every response honours the request's query string:
 
 - `?include=author,comments.author` adds the related resources to `included`, deduplicated by type and ID, up to 3 levels deep. An unknown path is a `400` JSON:API error document, unless the response calls `.ignore_unknown_includes()`, which drops unknown paths instead.
-- `?fields[posts]=title,author` keeps only those attributes and relationships of each `posts` resource.
+- `?fields[posts]=title,author` keeps only those attributes and relationships of each `posts` resource. With `.sparse_fields_attributes_only()`, it keeps every relationship.
 
 To render for a query other than the request's, such as one the handler parsed itself, pass it with `.with_query(query)`.
 
@@ -114,16 +114,20 @@ laravel_jsonapi::encoding::set_default(Encoding::Php); // every response, once a
 JsonApi::new(resource).encoding(Encoding::Php);       // one response
 ```
 
-Two more settings help match a PHP API byte for byte:
+More settings help match a PHP API, such as one built with timacdonald/json-api, byte for byte:
 
 - `.id_before_type()` writes each resource object's `id` before its `type`, in `data` and `included`.
 - `.empty_links_as_array()` writes empty `links` that a document keeps, such as a `CursorPage` without cursors, as `[]` instead of `{}`. The OpenAPI document still describes `links` as an object.
+- `.included_last()` writes `included` after `links` and `meta` instead of right after `data`.
+- `.sparse_fields_attributes_only()` applies `fields[type]` to attributes only, so every relationship stays in the resource object. By default, as the JSON:API specification says, `fields[type]` also leaves out the relationships it doesn't list.
 
 ```rust
 JsonApi::new(CursorPage::from(page))
     .encoding(Encoding::Php)
     .id_before_type()
     .empty_links_as_array()
+    .included_last()
+    .sparse_fields_attributes_only()
 ```
 
 ## Your own documents

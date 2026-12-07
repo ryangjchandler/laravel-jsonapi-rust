@@ -94,8 +94,20 @@ fn php_float(value: f64) -> String {
     if value == 0.0 {
         return if value.is_sign_negative() { "-0" } else { "0" }.to_owned();
     }
-    // `{:e}` gives the shortest round-trip digits, such as `-1.2345e3`.
-    let formatted = format!("{:e}", value.abs());
+    // `{:e}` gives the shortest round-trip digits, such as `-1.2345e3`. When two candidates of
+    // that length are equally close, it takes the higher one, but `zend_dtoa` takes the even
+    // one. `{:.N$e}` rounds the exact value half to even, so it agrees with PHP whenever it still
+    // round-trips.
+    let shortest = format!("{:e}", value.abs());
+    let precision = shortest
+        .split_once('e')
+        .map_or(0, |(mantissa, _)| mantissa.len().saturating_sub(2));
+    let even = format!("{:.precision$e}", value.abs());
+    let formatted = if even.parse::<f64>() == Ok(value.abs()) {
+        even
+    } else {
+        shortest
+    };
     let (mantissa, exponent) = formatted.split_once('e').expect("`{:e}` writes an exponent");
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let exponent: i32 = exponent.parse().expect("the exponent is a number");
@@ -141,6 +153,27 @@ mod tests {
         assert_eq!(
             String::from_utf8(to_vec(&value, Encoding::Php)).unwrap(),
             r#"{"url":"http:\/\/example.com\/a","name":"Barth\u00e9lemy \ud83d\ude00","floats":[1.0e-5,1.0e+17,-0,1,0.5,0.0001,-2.5e-7,123.456,1000000000000000,51.4775],"int":7,"quote":"\"\n"}"#
+        );
+    }
+
+    /// Each value lies exactly halfway between two shortest candidates; PHP takes the even one.
+    /// The expected output is PHP 8.4's `json_encode`.
+    #[test]
+    #[expect(
+        clippy::excessive_precision,
+        reason = "the exact values, halfway between two candidates"
+    )]
+    fn php_encoding_breaks_float_ties_to_even() {
+        let floats = [
+            -89.705_596_923_828_125,
+            0.507_362_365_722_656_25,
+            1.010_536_193_847_656_25,
+            -2.131_813_049_316_406_25,
+            -0.106_159_210_205_078_125,
+        ];
+        assert_eq!(
+            String::from_utf8(to_vec(&floats, Encoding::Php)).unwrap(),
+            "[-89.70559692382812,0.5073623657226562,1.0105361938476562,-2.1318130493164062,-0.10615921020507812]"
         );
     }
 

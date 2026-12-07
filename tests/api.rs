@@ -145,6 +145,19 @@ mod posts {
         .meta("author", filters.author)
     }
 
+    /// Lists posts shaped like timacdonald/json-api's documents.
+    #[operation]
+    pub async fn index_php() -> JsonApi<Vec<PostResource>> {
+        JsonApi::new(vec![resource(Post {
+            id: 1,
+            title: "Hello".into(),
+        })])
+        .link("self", "/api/posts-php")
+        .meta("count", 1)
+        .sparse_fields_attributes_only()
+        .included_last()
+    }
+
     #[operation]
     pub async fn show(Bound(post): Bound<Post>) -> laravel::Result<JsonApi<PostResource>> {
         Ok(JsonApi::new(resource(post)))
@@ -340,6 +353,7 @@ fn app() -> Application {
                 route.get("/users", posts::users);
                 route.get("/users/php", posts::users_php);
                 route.get("/airports/egll", posts::airport);
+                route.get("/posts-php", posts::index_php);
             });
             routing.web(|route| {
                 route.get("/", async || "home");
@@ -379,6 +393,7 @@ async fn the_document_describes_operations_from_their_types(app: Application) {
             "/users",
             "/users/php",
             "/airports/egll",
+            "/posts-php",
         ]
     );
 
@@ -731,4 +746,33 @@ async fn reserved_attribute_names_can_be_allowed(app: Application) {
 async fn kept_empty_links_can_render_as_an_array(app: Application) {
     let doc = app.get("/api/users/php").await.assert_ok().json();
     assert_eq!(doc["links"], json!([]));
+}
+
+#[laravel::test(app = app)]
+async fn sparse_fields_can_leave_relationships_and_included_can_come_last(app: Application) {
+    let response = app
+        .get("/api/posts-php?fields[posts]=title&fields[users]=name&include=author")
+        .await;
+    response.assert_ok();
+    // `author` and `comments` stay although `fields[posts]` lists only `title`, the author is
+    // still included, and `included` comes after `links` and `meta`.
+    assert_eq!(
+        response.text(),
+        json!({
+            "data": [{
+                "type": "posts",
+                "id": "1",
+                "attributes": { "title": "Hello" },
+                "relationships": {
+                    "author": { "data": { "type": "users", "id": "1" } },
+                    "comments": { "data": [{ "type": "comments", "id": "7" }, { "type": "comments", "id": "8" }] },
+                },
+                "links": { "self": "/api/posts/1" },
+            }],
+            "links": { "self": "/api/posts-php" },
+            "meta": { "count": 1 },
+            "included": [{ "type": "users", "id": "1", "attributes": { "name": "Taylor" } }],
+        })
+        .to_string()
+    );
 }
