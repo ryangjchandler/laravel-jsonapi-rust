@@ -42,6 +42,33 @@ async fn the_api_contract_is_stable(app: Application) {
 }
 ```
 
+## Several API documents
+
+To document more than one API, such as `/api/v1` and `/api/v2`, or a public and an internal API, register `Apis` instead of `Api`:
+
+```rust
+use laravel_jsonapi::{Api, Apis};
+
+providers.add(
+    Apis::new()
+        .with(Api::new().title("Blog API"))
+        .with(Api::named("admin").title("Admin API").api_path("/api/admin")),
+);
+```
+
+Each document has its own options, routes, and docs UI:
+
+| Document | UI | OpenAPI document | Export |
+| --- | --- | --- | --- |
+| `Api::new()` | `/docs/api` | `/docs/api.json` | `laravel api:export` |
+| `Api::named("admin")` | `/docs/api/admin` | `/docs/api/admin.json` | `laravel api:export --api admin` |
+
+`api:export` without `--api` writes the first document. Change a document's paths with `ui_path` and `json_path`.
+
+A document leaves out the routes of another document whose API path is nested under its own. Above, the routes under `/api/admin` are only in the admin document, even though they're also under `/api`. A document with a `routes` filter documents exactly the routes the filter accepts.
+
+The response `format` applies to the whole application, so set it on one document.
+
 ## Search engines and crawlers
 
 The documentation UI is built in the browser, so the page also contains a summary of the document in plain HTML: the title and description, then each tag with its operations, their full URLs, summaries, descriptions, and parameters. The page hides the summary while the UI loads, and shows it again if the UI's script fails to load. Search engines and crawlers that don't run JavaScript, such as GPTBot and ClaudeBot, read the summary.

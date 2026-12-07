@@ -14,6 +14,6 @@ Guides for Laravel JSON:API for Rust. If you're new, start with the introduction
    - [Your own extractors and responses](operations.md#your-own-extractors-and-responses)
    - [How it works](operations.md#how-it-works)
    - [Limitations](operations.md#limitations)
-6. [Configuration](configuration.md): every `Api` option, and generating the document in tests.
+6. [Configuration](configuration.md): every `Api` option, several API documents, and generating the document in tests.
 
 For a complete application, see the [blog example](https://github.com/ryangjchandler/laravel-jsonapi-rust/tree/main/examples/blog).

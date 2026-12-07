@@ -1,7 +1,7 @@
 use laravel::Application;
 use laravel::testing::prelude::*;
-use laravel_jsonapi::Api;
 use laravel_jsonapi::openapi::SecurityScheme;
+use laravel_jsonapi::{Api, Apis};
 
 mod posts {
     use laravel::http::{Json, NoContent, Query};
@@ -367,6 +367,46 @@ fn app() -> Application {
             });
         })
         .create()
+}
+
+fn app_with_two_documents() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(
+                Apis::new()
+                    .with(Api::new().title("Blog API"))
+                    .with(Api::named("admin").title("Admin API").api_path("/api/admin")),
+            );
+        })
+        .with_routing(|routing, _| {
+            routing.api(|route| {
+                route.get("/posts", posts::index);
+                route.get("/admin/users", posts::users);
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = app_with_two_documents)]
+async fn each_document_lists_only_its_own_routes(app: Application) {
+    let blog = app.get("/docs/api.json").await.assert_ok().json();
+    assert_eq!(blog["info"]["title"], "Blog API");
+    let paths: Vec<&String> = blog["paths"].as_object().unwrap().keys().collect();
+    assert_eq!(paths, ["/posts"]);
+
+    let admin = app.get("/docs/api/admin.json").await.assert_ok().json();
+    assert_eq!(admin["info"]["title"], "Admin API");
+    let paths: Vec<&String> = admin["paths"].as_object().unwrap().keys().collect();
+    assert_eq!(paths, ["/users"]);
+    assert!(
+        admin["servers"][0]["url"].as_str().unwrap().ends_with("/api/admin"),
+        "{admin}"
+    );
+
+    let html = app.get("/docs/api/admin").await.assert_ok().text();
+    assert!(html.contains(r#"apiDescriptionUrl="/docs/api/admin.json""#), "{html}");
+    assert!(html.contains("<title>Admin API</title>"), "{html}");
 }
 
 #[laravel::test(app = app)]

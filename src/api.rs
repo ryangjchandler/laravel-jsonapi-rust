@@ -57,6 +57,7 @@ pub enum Exposure {
 /// ```
 #[derive(Clone)]
 pub struct Api {
+    name: String,
     title: Option<String>,
     version: String,
     description: Option<String>,
@@ -75,6 +76,9 @@ pub struct Api {
     tags: Vec<Tag>,
     middleware: MiddlewareGroup,
     format: Option<crate::Format>,
+    /// The API paths of other documents nested under this one's, and every document's docs
+    /// routes, which it leaves out.
+    excluded: Vec<String>,
 }
 
 impl Default for Api {
@@ -86,6 +90,7 @@ impl Default for Api {
 impl std::fmt::Debug for Api {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Api")
+            .field("name", &self.name)
             .field("title", &self.title)
             .field("version", &self.version)
             .field("api_path", &self.api_path)
@@ -104,6 +109,7 @@ impl Api {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            name: "default".to_owned(),
             title: None,
             version: "1.0.0".to_owned(),
             description: None,
@@ -122,7 +128,26 @@ impl Api {
             tags: Vec::new(),
             middleware: MiddlewareGroup::new(),
             format: None,
+            excluded: Vec::new(),
         }
+    }
+
+    /// Another API document, for use with [`Apis`]. It's served at `/docs/api/{name}` and
+    /// `/docs/api/{name}.json`, and `api:export --api {name}` writes it.
+    #[must_use]
+    pub fn named(name: impl Into<String>) -> Self {
+        let name = name.into();
+        let mut api = Self::new();
+        api.ui_path = normalize(&format!("/docs/api/{name}"));
+        api.json_path = normalize(&format!("/docs/api/{name}.json"));
+        api.name = name;
+        api
+    }
+
+    /// The document's name: `default` for [`Api::new`], or the name given to [`Api::named`].
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     /// The API's title. Defaults to the application's name followed by `API`.
@@ -388,8 +413,8 @@ impl Api {
         match &self.filter {
             Some(filter) => filter(route),
             None => {
-                let prefix = self.prefix();
-                route.uri == prefix || route.uri.starts_with(&format!("{prefix}/"))
+                let under = |prefix: &str| route.uri == prefix || route.uri.starts_with(&format!("{prefix}/"));
+                under(self.prefix()) && !self.excluded.iter().any(|prefix| under(prefix))
             }
         }
     }
@@ -397,24 +422,131 @@ impl Api {
 
 impl ServiceProvider for Api {
     fn register(&self, app: &mut Registrar) {
-        if let Some(format) = self.format {
+        Apis::new().with(self.clone()).register(app);
+    }
+}
+
+/// Several API documents, such as `/api/v1` and `/api/v2`, or a public and an internal API.
+///
+/// Each document has its own routes, options, and docs UI. Add them with [`Api::named`]:
+///
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_jsonapi::{Api, Apis};
+///
+/// Application::configure().with_providers(|providers| {
+///     providers.add(
+///         Apis::new()
+///             .with(Api::new().title("Blog API"))
+///             .with(Api::named("admin").title("Admin API").api_path("/api/admin")),
+///     );
+/// });
+/// ```
+///
+/// A document leaves out the routes of another document whose API path is nested under its own,
+/// so the default document above doesn't list the `/api/admin` routes. A document with its own
+/// [`routes`](Api::routes) filter documents exactly the routes the filter accepts.
+#[derive(Debug, Clone, Default)]
+pub struct Apis {
+    apis: Vec<Api>,
+}
+
+impl Apis {
+    /// No documents yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a document.
+    #[must_use]
+    pub fn with(mut self, api: Api) -> Self {
+        self.apis.push(api);
+        self
+    }
+
+    /// The document with this name.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&Api> {
+        self.apis.iter().find(|api| api.name == name)
+    }
+
+    /// Every document, in the order they were added.
+    pub fn iter(&self) -> impl Iterator<Item = &Api> {
+        self.apis.iter()
+    }
+}
+
+impl ServiceProvider for Apis {
+    fn register(&self, app: &mut Registrar) {
+        assert!(!self.apis.is_empty(), "`Apis` needs at least one `Api`");
+        for (index, api) in self.apis.iter().enumerate() {
+            for other in &self.apis[index + 1..] {
+                assert!(
+                    api.name != other.name,
+                    "two API documents are named `{}`; give one a different name with `Api::named`",
+                    api.name
+                );
+                for path in [&api.ui_path, &api.json_path] {
+                    assert!(
+                        *path != other.ui_path && *path != other.json_path,
+                        "the `{}` and `{}` API documents are both served at `{path}`",
+                        api.name,
+                        other.name
+                    );
+                }
+            }
+        }
+
+        // The format is the application's, not a document's.
+        let mut formats = self.apis.iter().filter_map(|api| api.format);
+        if let Some(format) = formats.next() {
+            assert!(
+                formats.all(|other| other == format),
+                "API documents set different response formats; set `format` on one of them"
+            );
             crate::format::set_default(format);
         }
-        app.instance(self.clone());
+
+        let prefixes: Vec<String> = self.apis.iter().map(|api| api.prefix().to_owned()).collect();
+        let docs: Vec<String> = self
+            .apis
+            .iter()
+            .flat_map(|api| [api.ui_path.clone(), api.json_path.clone()])
+            .collect();
+        let mut apis = self.apis.clone();
+        for api in apis.iter_mut().filter(|api| api.filter.is_none()) {
+            let nested = format!("{}/", api.prefix());
+            api.excluded = prefixes
+                .iter()
+                .filter(|prefix| prefix.starts_with(&nested))
+                .chain(&docs)
+                .cloned()
+                .collect();
+        }
+
+        // `Inject<Api>` resolves the first document, as it did before there could be several.
+        app.instance(apis[0].clone());
+        app.instance(Self { apis: apis.clone() });
         app.commands().add::<crate::command::ExportApi>();
 
-        let served = match self.exposure {
-            Exposure::Always => true,
-            Exposure::NonProduction => !app.config().app.env.is_production(),
-            Exposure::Never => false,
-        };
-        if served {
-            let (ui_path, json_path) = (self.ui_path.clone(), self.json_path.clone());
-            let middleware = self.middleware.clone();
+        let production = app.config().app.env.is_production();
+        for api in apis {
+            let served = match api.exposure {
+                Exposure::Always => true,
+                Exposure::NonProduction => !production,
+                Exposure::Never => false,
+            };
+            if !served {
+                continue;
+            }
+            let api = Arc::new(api);
+            let middleware = api.middleware.clone();
             app.routing().routes(move |route| {
                 route.middleware(middleware).group(|route| {
-                    route.get(&ui_path, ui);
-                    route.get(&json_path, document);
+                    let (ui_api, json_api) = (api.clone(), api.clone());
+                    route.get(&api.ui_path, move || async move { ui_response(&ui_api) });
+                    route.get(&api.json_path, move || async move { document_response(&json_api) });
                 });
             });
         }
@@ -424,7 +556,16 @@ impl ServiceProvider for Api {
 /// `GET /docs/api`: the documentation UI, after a summary of the document in plain HTML for
 /// search engines and crawlers that don't run JavaScript.
 pub async fn ui(api: Inject<Api>) -> Response {
-    let document = current_document(&api);
+    ui_response(&api)
+}
+
+/// `GET /docs/api.json`: the OpenAPI document.
+pub async fn document(api: Inject<Api>) -> Response {
+    document_response(&api)
+}
+
+fn ui_response(api: &Api) -> Response {
+    let document = current_document(api);
     (
         [(laravel::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
         crate::ui::page(api.ui, &document, &api.json_path, api.canonical_url.as_deref()),
@@ -432,11 +573,10 @@ pub async fn ui(api: Inject<Api>) -> Response {
         .into_response()
 }
 
-/// `GET /docs/api.json`: the OpenAPI document.
-pub async fn document(api: Inject<Api>) -> Response {
+fn document_response(api: &Api) -> Response {
     (
         [(laravel::http::header::CONTENT_TYPE, "application/json")],
-        current_document(&api).to_json(),
+        current_document(api).to_json(),
     )
         .into_response()
 }
