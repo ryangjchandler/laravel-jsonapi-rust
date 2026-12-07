@@ -1,0 +1,130 @@
+//! `#[operation]`: register a handler's description.
+
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
+use syn::parse::{Parse, ParseStream};
+use syn::punctuated::Punctuated;
+use syn::{FnArg, ItemFn, LitStr, ReturnType, Token, Type};
+
+use crate::attrs::{docs, split_docs};
+
+#[derive(Default)]
+pub struct Options {
+    tags: Vec<String>,
+    summary: Option<String>,
+    description: Option<String>,
+    operation_id: Option<String>,
+    deprecated: bool,
+    hidden: bool,
+}
+
+impl Parse for Options {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let mut options = Self::default();
+        let parser = syn::meta::parser(|meta| {
+            if meta.path.is_ident("tag") {
+                options.tags.push(meta.value()?.parse::<LitStr>()?.value());
+            } else if meta.path.is_ident("tags") {
+                let content;
+                let value = meta.value()?;
+                syn::bracketed!(content in value);
+                let tags = Punctuated::<LitStr, Token![,]>::parse_terminated(&content)?;
+                options.tags.extend(tags.iter().map(LitStr::value));
+            } else if meta.path.is_ident("summary") {
+                options.summary = Some(meta.value()?.parse::<LitStr>()?.value());
+            } else if meta.path.is_ident("description") {
+                options.description = Some(meta.value()?.parse::<LitStr>()?.value());
+            } else if meta.path.is_ident("operation_id") || meta.path.is_ident("id") {
+                options.operation_id = Some(meta.value()?.parse::<LitStr>()?.value());
+            } else if meta.path.is_ident("deprecated") {
+                options.deprecated = true;
+            } else if meta.path.is_ident("hidden") || meta.path.is_ident("exclude") {
+                options.hidden = true;
+            } else {
+                return Err(meta.error(
+                    "unknown `operation` option: expected `tag`, `tags`, `summary`, `description`, `operation_id`, `deprecated`, or `hidden`",
+                ));
+            }
+            Ok(())
+        });
+        syn::parse::Parser::parse2(parser, input.parse()?)?;
+        Ok(options)
+    }
+}
+
+/// Whether a type can be named in the probe, which rules out `impl Trait` and `Self`.
+fn nameable(ty: &Type) -> bool {
+    let text = quote!(#ty).to_string();
+    !matches!(ty, Type::ImplTrait(_) | Type::Infer(_))
+        && !text.contains("impl ")
+        && !text.split_whitespace().any(|t| t == "Self")
+}
+
+pub fn expand(options: Options, function: ItemFn) -> syn::Result<TokenStream> {
+    let name = function.sig.ident.to_string();
+    let name = name.trim_start_matches("r#").to_owned();
+    let generic = !function.sig.generics.params.is_empty();
+    let (doc_summary, doc_description) = split_docs(docs(&function.attrs));
+    let summary = options.summary.or(doc_summary);
+    let description = options.description.or(doc_description);
+    let option = |value: Option<String>| match value {
+        Some(value) => quote!(::core::option::Option::Some(#value)),
+        None => quote!(::core::option::Option::None),
+    };
+    let (summary, description, operation_id) = (option(summary), option(description), option(options.operation_id));
+    let tags = &options.tags;
+    let (deprecated, hidden) = (options.deprecated, options.hidden);
+
+    let arguments: Vec<TokenStream> = if generic {
+        Vec::new()
+    } else {
+        function
+            .sig
+            .inputs
+            .iter()
+            .filter_map(|input| match input {
+                FnArg::Typed(typed) if nameable(&typed.ty) => {
+                    let ty = &typed.ty;
+                    Some(quote!((&&&&__probe::Probe::<#ty>::new()).describe_argument(context);))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let response = match &function.sig.output {
+        _ if generic => quote!(__probe::unknown_response(context);),
+        ReturnType::Default => quote!((&&__probe::Probe::<()>::new()).describe_response(context);),
+        ReturnType::Type(_, ty) if nameable(ty) => quote!((&&__probe::Probe::<#ty>::new()).describe_response(context);),
+        ReturnType::Type(..) => quote!(__probe::unknown_response(context);),
+    };
+    let describe = format_ident!("__laravel_jsonapi_describe_{}", name);
+
+    Ok(quote! {
+        #function
+
+        #[doc(hidden)]
+        #[allow(non_snake_case, unused_imports)]
+        fn #describe(context: &mut ::laravel_jsonapi::OperationContext<'_>) {
+            use ::laravel_jsonapi::__private::probe as __probe;
+            use __probe::{
+                ArgumentDescribed as _, ArgumentIgnored as _, ArgumentModel as _, ArgumentModelWithKey as _,
+                ResponseDescribed as _, ResponseUnknown as _,
+            };
+            #(#arguments)*
+            #response
+        }
+
+        ::laravel_jsonapi::__private::inventory::submit! {
+            ::laravel_jsonapi::__private::OperationEntry {
+                handler: ::core::concat!(::core::module_path!(), "::", #name),
+                describe: #describe,
+                summary: #summary,
+                description: #description,
+                tags: &[#(#tags),*],
+                operation_id: #operation_id,
+                deprecated: #deprecated,
+                hidden: #hidden,
+            }
+        }
+    })
+}

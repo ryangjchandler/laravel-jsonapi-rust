@@ -1,0 +1,15 @@
+[package]
+name = "blog"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The example application's library is `app`, as in a new Laravel Rust application.
+[lib]
+name = "app"
+
+[dependencies]
+laravel-rust = { version = "0.2", default-features = false, features = ["database-sqlite"] }
+laravel-jsonapi = { path = "../.." }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

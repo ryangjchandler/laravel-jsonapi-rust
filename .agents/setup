@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb: the Rust toolchain, the workspace's dependencies and a warm build, and
+# the example blog app's `.env` and SQLite database. Safe to run again on a warm snapshot.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+repo_root="$PWD"
+
+step() {
+  local name="$1"
+  shift
+  local start=$SECONDS
+  echo "==> $name"
+  "$@"
+  echo "    done in $((SECONDS - start))s"
+}
+
+install_system_packages() {
+  local missing=()
+  command -v cc >/dev/null || missing+=(build-essential)
+  command -v pkg-config >/dev/null || missing+=(pkg-config)
+  command -v curl >/dev/null || missing+=(curl)
+  if ((${#missing[@]})); then
+    sudo apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}"
+  fi
+}
+
+install_rust() {
+  if [[ ! -x "$HOME/.cargo/bin/rustup" ]]; then
+    curl --proto '=https' --tlsv1.2 -sSf --compressed https://sh.rustup.rs \
+      | sh -s -- -y --profile minimal --no-modify-path
+  fi
+  # Edition 2024 and `rust-version = 1.99` need a recent stable; clippy and rustfmt keep CI-style checks local.
+  "$HOME/.cargo/bin/rustup" toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
+  "$HOME/.cargo/bin/rustup" default stable >/dev/null
+
+  # Amp keeps the PATH directories that shell profiles add, so agent shells and services find cargo.
+  local line='export PATH="$HOME/.cargo/bin:$PATH"'
+  for profile in "$HOME/.profile" "$HOME/.bashrc"; do
+    grep -Fqx "$line" "$profile" 2>/dev/null || echo "$line" >>"$profile"
+  done
+}
+
+build_workspace() {
+  cargo build --workspace --all-targets --locked
+}
+
+prepare_example() {
+  cd "$repo_root/examples/blog"
+  [[ -f .env ]] || cp -- .env.example .env
+  mkdir -p database
+  local blog="$repo_root/target/debug/blog"
+  if grep -qx 'APP_KEY=' .env; then
+    "$blog" key:generate
+  fi
+  "$blog" migrate
+}
+
+step "System packages" install_system_packages
+step "Rust toolchain" install_rust
+export PATH="$HOME/.cargo/bin:$PATH"
+step "Workspace dependencies and build" build_workspace
+step "Example blog app" prepare_example

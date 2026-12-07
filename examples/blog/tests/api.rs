@@ -1,0 +1,139 @@
+use app::models::{Comment, Post, Status, User};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+async fn seed() -> laravel::Result<(User, Post)> {
+    let taylor = create!(User {
+        name: "Taylor",
+        email: "taylor@example.com",
+        password: "password",
+        api_token: Some("taylor-token".to_owned()),
+    })
+    .await?;
+    let abigail = create!(User {
+        name: "Abigail",
+        email: "abigail@example.com",
+        password: "password",
+        api_token: None::<String>,
+    })
+    .await?;
+    let post = create!(Post {
+        user: &taylor,
+        title: "Hello, world",
+        body: "The first post.",
+        status: Status::Published,
+        published_at: laravel::now(),
+    })
+    .await?;
+    create!(Comment {
+        post_id: post.id,
+        user: &abigail,
+        body: "Welcome!"
+    })
+    .await?;
+    Ok((taylor, post))
+}
+
+#[laravel::test(app = app::testing)]
+async fn posts_render_with_their_includes(app: Application) -> laravel::Result<()> {
+    let (_, post) = seed().await?;
+
+    let response = app
+        .get(format!("/api/posts/{}?include=author,comments.author", post.id))
+        .await;
+    response
+        .assert_ok()
+        .assert_header("content-type", "application/vnd.api+json");
+    let doc = response.json();
+
+    assert_eq!(doc["data"]["type"], "posts");
+    assert_eq!(doc["data"]["attributes"]["title"], "Hello, world");
+    assert_eq!(doc["data"]["relationships"]["author"]["data"]["type"], "users");
+    let included: Vec<(String, String)> = doc["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|resource| {
+            (
+                resource["type"].as_str().unwrap().to_owned(),
+                resource["attributes"].to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(included.len(), 3, "{included:?}");
+    // Nobody's email is shown to a guest.
+    assert!(
+        included.iter().all(|(_, attributes)| !attributes.contains("email")),
+        "{included:?}"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = app::testing)]
+async fn posts_are_paginated(app: Application) -> laravel::Result<()> {
+    seed().await?;
+
+    let doc = app.get("/api/posts?per_page=10&fields[posts]=title").await.json();
+    assert_eq!(doc["data"][0]["attributes"], json!({ "title": "Hello, world" }));
+    assert_eq!(
+        doc["meta"]["page"],
+        json!({ "currentPage": 1, "perPage": 10, "lastPage": 1, "total": 1 })
+    );
+    assert!(doc["links"]["first"].as_str().unwrap().contains("page=1"));
+    Ok(())
+}
+
+#[laravel::test(app = app::testing)]
+async fn writing_needs_a_token_and_valid_input(app: Application) -> laravel::Result<()> {
+    seed().await?;
+
+    app.post("/api/posts")
+        .json(json!({ "title": "Nope" }))
+        .await
+        .assert_status(401);
+
+    app.post("/api/posts")
+        .header("authorization", "Bearer taylor-token")
+        .json(json!({ "title": "" , "status": "draft" }))
+        .await
+        .assert_status(422);
+
+    let response = app
+        .post("/api/posts")
+        .header("authorization", "Bearer taylor-token")
+        .json(json!({ "title": "Second", "body": "Again.", "status": "draft" }))
+        .await;
+    response.assert_status(201);
+    assert_eq!(
+        response.json()["data"]["attributes"]["published_at"],
+        serde_json::Value::Null
+    );
+    Ok(())
+}
+
+#[laravel::test(app = app::testing)]
+async fn the_api_is_documented_from_its_code(app: Application) {
+    let doc = app.get("/docs/api.json").await.assert_ok().json();
+
+    assert_eq!(doc["info"]["title"], "Blog API");
+    let paths: Vec<&String> = doc["paths"].as_object().unwrap().keys().collect();
+    assert_eq!(paths, ["/posts", "/posts/{post}", "/me"]);
+
+    // Routes behind `Authenticate` use the token scheme and can be unauthenticated.
+    let store = &doc["paths"]["/posts"]["post"];
+    assert_eq!(store["security"], json!([{ "token": [] }]));
+    assert!(store["responses"]["401"].is_object());
+    assert_eq!(doc["paths"]["/posts"]["get"]["security"], json!([]));
+    assert!(doc["components"]["schemas"].get("PostFilters").is_none());
+
+    // `#[model]` route parameters use the model's key.
+    let show = &doc["paths"]["/posts/{post}"]["get"];
+    assert_eq!(show["parameters"][0]["schema"]["type"], "integer");
+
+    let update = &doc["components"]["schemas"]["UpdatePost"];
+    assert!(
+        update.get("required").is_none(),
+        "every `Sometimes` field is optional: {update}"
+    );
+    assert_eq!(update["properties"]["title"]["maxLength"], 255);
+}

@@ -1,0 +1,35 @@
+[package]
+name = "laravel-jsonapi"
+description = "JSON:API resources and automatic OpenAPI documentation for Laravel Rust applications."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/ryangjchandler/laravel-jsonapi-rust"
+readme = "README.md"
+keywords = ["laravel", "openapi", "jsonapi", "documentation", "api"]
+categories = ["web-programming", "web-programming::http-server"]
+
+[lib]
+name = "laravel_jsonapi"
+
+[features]
+default = []
+
+[dependencies]
+laravel-rust = { version = "0.2", default-features = false }
+laravel_core = { package = "laravel-rust-core", version = "=0.2.0" }
+laravel-jsonapi-macros = { version = "=0.1.0", path = "macros" }
+indexmap = { version = "2", features = ["serde"] }
+inventory = "0.3"
+form_urlencoded = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+laravel-rust = { version = "0.2", default-features = false }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[workspace]
+members = ["macros", "examples/blog"]
