@@ -30,7 +30,7 @@ This handler is documented with the `StorePost` request body, a `201` JSON:API d
 
 ```toml
 [dependencies]
-laravel-jsonapi = { git = "https://github.com/ryangjchandler/laravel-jsonapi-rust" }
+laravel-jsonapi = "0.0.1"
 ```
 
 ```rust
