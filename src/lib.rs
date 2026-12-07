@@ -15,6 +15,7 @@ mod api;
 mod command;
 pub mod describe;
 pub mod encoding;
+pub mod format;
 pub mod jsonapi;
 pub mod openapi;
 #[doc(hidden)]
@@ -24,6 +25,7 @@ pub mod schema;
 pub use crate::api::{Api, Exposure, Ui, document, schema_of, ui};
 pub use crate::describe::{DescribeArgument, DescribeResponse, OperationContext};
 pub use crate::encoding::Encoding;
+pub use crate::format::Format;
 #[cfg(feature = "database")]
 pub use crate::jsonapi::{CursorPage, ModelRelation};
 pub use crate::jsonapi::{

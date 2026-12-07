@@ -113,30 +113,23 @@ Every response honours the request's query string:
 
 To render for a query other than the request's, such as one the handler parsed itself, pass it with `.with_query(query)`.
 
-## Encoding
+## Response format
 
-Responses are written with `serde_json` by default. `Encoding::Php` matches PHP's `json_encode` instead: it escapes `/` and non-ASCII characters and writes floats as PHP does. That's useful when you port an API and clients compare responses byte for byte.
-
-```rust
-laravel_jsonapi::encoding::set_default(Encoding::Php); // every response, once at startup
-JsonApi::new(resource).encoding(Encoding::Php);       // one response
-```
-
-More settings help match a PHP API, such as one built with timacdonald/json-api, byte for byte:
-
-- `.id_before_type()` writes each resource object's `id` before its `type`, in `data` and `included`.
-- `.empty_links_as_array()` writes empty `links` that a document keeps, such as a `CursorPage` without cursors, as `[]` instead of `{}`. The OpenAPI document still describes `links` as an object.
-- `.included_last()` writes `included` after `links` and `meta` instead of right after `data`.
-- `.sparse_fields_attributes_only()` applies `fields[type]` to attributes only, so every relationship stays in the resource object. By default, as the JSON:API specification says, `fields[type]` also leaves out the relationships it doesn't list.
+Every response starts from a `Format`, which is plain JSON:API written by `serde_json` until you change it. When you port an API from Laravel PHP and clients compare responses byte for byte, `Format::php()` matches one built with timacdonald/json-api. Set it once on the provider:
 
 ```rust
-JsonApi::new(CursorPage::from(page))
-    .encoding(Encoding::Php)
-    .id_before_type()
-    .empty_links_as_array()
-    .included_last()
-    .sparse_fields_attributes_only()
+Api::new().format(Format::php())
 ```
+
+`Format::php()` turns on all of these, and each one can also be set on its own, such as `Format::new().included_last(true)` or `Format::php().sparse_fields_attributes_only(false)`:
+
+- `encoding(Encoding::Php)` matches PHP's `json_encode`: it escapes `/` and non-ASCII characters and writes floats as PHP does.
+- `id_before_type` writes each resource object's `id` before its `type`, in `data` and `included`.
+- `included_last` writes `included` after `links` and `meta` instead of right after `data`.
+- `empty_links_as_array` writes empty `links` that a document keeps, such as a `CursorPage` without cursors, as `[]` instead of `{}`. The OpenAPI document still describes `links` as an object.
+- `sparse_fields_attributes_only` applies `fields[type]` to attributes only, so every relationship stays in the resource object. By default, as the JSON:API specification says, `fields[type]` also leaves out the relationships it doesn't list.
+
+A response can override the default with `.format(Format::new())`, or turn on one setting with `.encoding(..)`, `.id_before_type()`, `.included_last()`, `.empty_links_as_array()`, or `.sparse_fields_attributes_only()`. Without the `Api` provider, set the default with `laravel_jsonapi::format::set_default(..)` when the application starts.
 
 ## Your own documents
 

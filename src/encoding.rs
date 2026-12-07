@@ -6,7 +6,6 @@
 //! PHP does, such as `1.0e-5`, `1.0e+17`, `-0`, and `1` for `1.0`. Both decode to the same value.
 
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::Serialize;
 use serde_json::ser::{Formatter, Serializer};
@@ -21,21 +20,17 @@ pub enum Encoding {
     Php,
 }
 
-static DEFAULT: AtomicU8 = AtomicU8::new(0);
-
 /// Sets the encoding of every response that doesn't choose its own with
-/// [`JsonApi::encoding`](crate::JsonApi::encoding). Call it once when the application starts.
+/// [`JsonApi::encoding`](crate::JsonApi::encoding), and leaves the rest of the default
+/// [`Format`](crate::Format) alone. Call it once when the application starts.
 pub fn set_default(encoding: Encoding) {
-    DEFAULT.store(encoding as u8, Ordering::Relaxed);
+    crate::format::set_default_encoding(encoding);
 }
 
 /// The encoding responses use unless they choose their own.
 #[must_use]
 pub fn default() -> Encoding {
-    match DEFAULT.load(Ordering::Relaxed) {
-        1 => Encoding::Php,
-        _ => Encoding::Standard,
-    }
+    crate::format::default().encoding
 }
 
 /// Encodes a value with `encoding`.

@@ -73,6 +73,7 @@ pub struct Api {
     operation_transformers: Vec<Arc<OperationTransformer>>,
     tags: Vec<Tag>,
     middleware: MiddlewareGroup,
+    format: Option<crate::Format>,
 }
 
 impl Default for Api {
@@ -91,6 +92,7 @@ impl std::fmt::Debug for Api {
             .field("json_path", &self.json_path)
             .field("ui", &self.ui)
             .field("exposure", &self.exposure)
+            .field("format", &self.format)
             .finish_non_exhaustive()
     }
 }
@@ -116,6 +118,7 @@ impl Api {
             operation_transformers: Vec::new(),
             tags: Vec::new(),
             middleware: MiddlewareGroup::new(),
+            format: None,
         }
     }
 
@@ -224,6 +227,15 @@ impl Api {
     #[must_use]
     pub fn middleware(mut self, middleware: impl IntoMiddleware) -> Self {
         self.middleware = self.middleware.with(middleware);
+        self
+    }
+
+    /// Sets the [`Format`](crate::Format) every `JsonApi` response starts from, such as
+    /// `Format::php()`. It's applied when the provider registers, and responses can still
+    /// override it.
+    #[must_use]
+    pub fn format(mut self, format: crate::Format) -> Self {
+        self.format = Some(format);
         self
     }
 
@@ -427,6 +439,9 @@ impl Api {
 
 impl ServiceProvider for Api {
     fn register(&self, app: &mut Registrar) {
+        if let Some(format) = self.format {
+            crate::format::set_default(format);
+        }
         app.instance(self.clone());
         app.commands().add::<crate::command::ExportApi>();
 

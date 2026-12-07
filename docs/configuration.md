@@ -18,6 +18,7 @@ Api::new()
     .json_path("/openapi.json")               // default /docs/api.json
     .expose(Exposure::Always)                 // NonProduction (default), Always, Never
     .middleware(RequireBasicAuth)             // wrap the documentation routes
+    .format(Format::php())                    // how every JsonApi response is shaped and encoded
     .transform_operations(|route, operation| {
         if route.uri.contains("/admin/") { operation.tags = vec!["Admin".into()]; }
     })
