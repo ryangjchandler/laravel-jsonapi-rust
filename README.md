@@ -51,9 +51,9 @@ Then open `/docs/api` in your application.
 - [Installation](docs/installation.md)
 - [Configuration](docs/configuration.md)
 - [API Resources](docs/api-resources.md)
-- [JSON:API Resources](docs/resources.md)
 - [Schemas](docs/schemas.md)
 - [Operations](docs/operations.md)
+- [JSON:API Resources](docs/jsonapi/resources.md)
 - [Extending](docs/extending.md)
 
 ## Example

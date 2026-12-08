@@ -9,9 +9,17 @@
 ## The Basics
 
 - [API Resources](api-resources.md)
-- [JSON:API Resources](resources.md)
 - [Schemas](schemas.md)
 - [Operations](operations.md)
+
+## JSON:API
+
+- [Resources](jsonapi/resources.md)
+- [Relationships](jsonapi/relationships.md)
+- [Responses](jsonapi/responses.md)
+- [Pagination](jsonapi/pagination.md)
+- [Includes and Sparse Fieldsets](jsonapi/includes-and-fields.md)
+- [Requests](jsonapi/requests.md)
 
 ## Digging Deeper
 

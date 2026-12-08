@@ -14,7 +14,7 @@
 
 When building an API, you need a layer between your models and the JSON your API returns. API resources are that layer: a struct that describes what a model looks like to clients, the Rust counterpart of Laravel's `JsonResource`.
 
-Plain API resources answer with plain JSON. If your API follows the JSON:API specification, use [JSON:API resources](resources.md) instead.
+Plain API resources answer with plain JSON. If your API follows the JSON:API specification, use [JSON:API resources](jsonapi/resources.md) instead.
 
 ## Writing Resources
 

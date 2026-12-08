@@ -96,7 +96,7 @@ The OpenAPI document describes the same operation, using nothing but the handler
 Now that you've seen the basics, you're ready to [install the crate](installation.md). After that, you may want to read about:
 
 - [API resources](api-resources.md), for APIs that answer with plain JSON.
-- [JSON:API resources](resources.md), with relationships, `include`, sparse fieldsets, and pagination.
+- [JSON:API resources](jsonapi/resources.md), with [relationships](jsonapi/relationships.md), [`include` and sparse fieldsets](jsonapi/includes-and-fields.md), [pagination](jsonapi/pagination.md), and [request documents](jsonapi/requests.md).
 - [Schemas](schemas.md), which `#[derive(ToSchema)]` builds from `serde` attributes, validation rules, and doc comments.
 - [Operations](operations.md): request bodies, parameters, responses, and security from a handler's signature.
 

@@ -46,9 +46,19 @@ export default defineConfig({
         text: 'The Basics',
         items: [
           { text: 'API Resources', link: '/api-resources' },
-          { text: 'JSON:API Resources', link: '/resources' },
           { text: 'Schemas', link: '/schemas' },
           { text: 'Operations', link: '/operations' },
+        ],
+      },
+      {
+        text: 'JSON:API',
+        items: [
+          { text: 'Resources', link: '/jsonapi/resources' },
+          { text: 'Relationships', link: '/jsonapi/relationships' },
+          { text: 'Responses', link: '/jsonapi/responses' },
+          { text: 'Pagination', link: '/jsonapi/pagination' },
+          { text: 'Includes & Sparse Fieldsets', link: '/jsonapi/includes-and-fields' },
+          { text: 'Requests', link: '/jsonapi/requests' },
         ],
       },
       {
