@@ -1,7 +1,7 @@
 [package]
 name = "laravel-jsonapi"
 description = "JSON:API resources and automatic OpenAPI documentation for Laravel Rust applications."
-version = "0.0.6"
+version = "0.0.7"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -21,7 +21,7 @@ database = ["laravel-rust/database"]
 [dependencies]
 laravel-rust = { version = "0.2", default-features = false }
 laravel_core = { package = "laravel-rust-core", version = "=0.2.0" }
-laravel-jsonapi-macros = { version = "=0.0.6", path = "macros" }
+laravel-jsonapi-macros = { version = "=0.0.7", path = "macros" }
 indexmap = { version = "2", features = ["serde"] }
 inventory = "0.3"
 form_urlencoded = "1"
