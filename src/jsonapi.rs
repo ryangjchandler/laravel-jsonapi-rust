@@ -661,6 +661,45 @@ impl<M, R: for<'a> From<&'a M>> IntoResources<R> for laravel::pagination::Cursor
     }
 }
 
+/// A model that a resource's `make`, such as `PostResource::make(&post)`, converts into a resource
+/// `R` with `R: From<&Model>`. Both resource derives add `make`.
+///
+/// | Argument | Returns | Status |
+/// | --- | --- | --- |
+/// | `&post` | the resource | 200 |
+/// | `Created(&post)`, with [`laravel::http::Created`] | `JsonApi<Created<R>>` or `ResourceResponse<Created<R>>` | 201 |
+pub trait IntoResource<R> {
+    /// The resource, or its 201 response.
+    type Output;
+
+    /// Converts the model into a resource.
+    fn into_resource(self) -> Self::Output;
+}
+
+impl<'a, M, R: From<&'a M>> IntoResource<R> for &'a M {
+    type Output = R;
+
+    fn into_resource(self) -> R {
+        R::from(self)
+    }
+}
+
+impl<T: IntoResource<R, Output = R>, R: CreatedResponse> IntoResource<R> for laravel::http::Created<T> {
+    type Output = R::Created;
+
+    fn into_resource(self) -> R::Created {
+        self.0.into_resource().created()
+    }
+}
+
+/// The 201 response a resource gives from `make(Created(..))`. The resource derives implement it.
+#[doc(hidden)]
+pub trait CreatedResponse: Sized {
+    type Created;
+
+    fn created(self) -> Self::Created;
+}
+
 /// The primary data of a document.
 pub enum Primary<'a> {
     /// One resource, or `null`.
@@ -721,6 +760,9 @@ pub trait Document: Send {
     /// The shape of the primary data.
     const KIND: DocumentKind;
 
+    /// The response status. [`Created`](laravel::http::Created) makes it `201`.
+    const STATUS: u16 = 200;
+
     /// The primary data.
     fn primary(&self) -> Primary<'_>;
 
@@ -770,6 +812,41 @@ impl<R: JsonApiResource> Document for R {
 
     fn primary(&self) -> Primary<'_> {
         Primary::One(Some(self))
+    }
+}
+
+/// The document `D` with status `201 Created`, as `JsonApi<Created<PostResource>>`.
+impl<D: Document> Document for laravel::http::Created<D> {
+    type Resource = D::Resource;
+    const KIND: DocumentKind = D::KIND;
+    const STATUS: u16 = 201;
+
+    fn primary(&self) -> Primary<'_> {
+        self.0.primary()
+    }
+
+    fn top_level(&self, meta: &mut Map<String, Value>, links: &mut Map<String, Value>) {
+        self.0.top_level(meta, links);
+    }
+
+    fn keep_empty_links(&self) -> bool {
+        self.0.keep_empty_links()
+    }
+
+    fn keep_empty_meta(&self) -> bool {
+        self.0.keep_empty_meta()
+    }
+
+    fn schema_suffix() -> &'static str {
+        D::schema_suffix()
+    }
+
+    fn top_level_schema(generator: &mut SchemaGenerator) -> TopLevelSchema {
+        D::top_level_schema(generator)
+    }
+
+    fn describe(context: &mut OperationContext<'_>) {
+        D::describe(context);
     }
 }
 
@@ -1011,9 +1088,11 @@ pub enum UnknownIncludes {
     Ignore,
 }
 
-/// A JSON:API response with status `STATUS`, which defaults to `200`.
+/// A JSON:API response. Its status is `200`, or `201` for data wrapped in
+/// [`Created`](laravel::http::Created).
 ///
 /// ```
+/// use laravel::http::Created;
 /// use laravel_jsonapi::{JsonApi, JsonApiResource};
 ///
 /// #[derive(JsonApiResource)]
@@ -1028,13 +1107,13 @@ pub enum UnknownIncludes {
 ///     JsonApi::new(PostResource { id: 1, title: "Hello".into() })
 /// }
 ///
-/// async fn store() -> JsonApi<PostResource, 201> {
-///     JsonApi::created(PostResource { id: 2, title: "Again".into() })
+/// async fn store() -> JsonApi<Created<PostResource>> {
+///     JsonApi::new(Created(PostResource { id: 2, title: "Again".into() }))
 /// }
 /// ```
 #[derive(Debug, Clone)]
 #[must_use = "a response does nothing unless it's returned"]
-pub struct JsonApi<D, const STATUS: u16 = 200> {
+pub struct JsonApi<D> {
     data: D,
     meta: Map<String, Value>,
     links: Map<String, Value>,
@@ -1044,7 +1123,8 @@ pub struct JsonApi<D, const STATUS: u16 = 200> {
 }
 
 impl<D> JsonApi<D> {
-    /// A `200 OK` document with this primary data.
+    /// A document with this primary data. Wrap the data in
+    /// [`Created`](laravel::http::Created) for a `201 Created` response.
     pub fn new(data: D) -> Self {
         Self {
             data,
@@ -1055,29 +1135,9 @@ impl<D> JsonApi<D> {
             format: crate::format::default(),
         }
     }
-
-    /// A `201 Created` document with this primary data.
-    pub fn created(data: D) -> JsonApi<D, 201> {
-        let Self {
-            data,
-            meta,
-            links,
-            query,
-            unknown_includes,
-            format,
-        } = Self::new(data);
-        JsonApi {
-            data,
-            meta,
-            links,
-            query,
-            unknown_includes,
-            format,
-        }
-    }
 }
 
-impl<D, const STATUS: u16> JsonApi<D, STATUS> {
+impl<D> JsonApi<D> {
     /// Adds a top-level `meta` entry.
     pub fn meta(mut self, key: impl Into<String>, value: impl Serialize) -> Self {
         self.meta
@@ -1155,7 +1215,7 @@ impl<D, const STATUS: u16> JsonApi<D, STATUS> {
     }
 }
 
-impl<D: Document, const STATUS: u16> JsonApi<D, STATUS> {
+impl<D: Document> JsonApi<D> {
     /// The document, as it renders for a request with this query.
     ///
     /// # Errors
@@ -1260,7 +1320,7 @@ fn json_api_response(status: u16, body: &Value, encoding: Encoding) -> laravel::
     (status, [(laravel::http::header::CONTENT_TYPE, MEDIA_TYPE)], body).into_response()
 }
 
-impl<D: Document, const STATUS: u16> laravel::http::IntoResponse for JsonApi<D, STATUS> {
+impl<D: Document> laravel::http::IntoResponse for JsonApi<D> {
     fn into_response(self) -> laravel::http::Response {
         let encoding = self.format.encoding;
         let query = match &self.query {
@@ -1268,7 +1328,7 @@ impl<D: Document, const STATUS: u16> laravel::http::IntoResponse for JsonApi<D, 
             None => self.render(&DocumentQuery::parse(&request_query())),
         };
         match query {
-            Ok(document) => json_api_response(STATUS, &document, encoding),
+            Ok(document) => json_api_response(D::STATUS, &document, encoding),
             Err(error) => json_api_response(
                 400,
                 &json!({
@@ -1320,7 +1380,7 @@ pub fn document_schema<D: Document>(generator: &mut SchemaGenerator) -> Schema {
         .property("links", top.links, top.links_required)
 }
 
-impl<D: Document, const STATUS: u16> DescribeResponse for JsonApi<D, STATUS> {
+impl<D: Document> DescribeResponse for JsonApi<D> {
     fn describe(context: &mut OperationContext<'_>) {
         let name = format!("{}{}Document", D::Resource::schema_name(), D::schema_suffix());
         let schema = if context.generator.has(&name) {
@@ -1329,11 +1389,11 @@ impl<D: Document, const STATUS: u16> DescribeResponse for JsonApi<D, STATUS> {
             let schema = document_schema::<D>(context.generator);
             context.generator.define(name, schema)
         };
-        let description = match STATUS {
+        let description = match D::STATUS {
             201 => "Created",
             _ => "Successful response",
         };
-        context.response(STATUS, Response::new(description).with_content(MEDIA_TYPE, schema));
+        context.response(D::STATUS, Response::new(description).with_content(MEDIA_TYPE, schema));
 
         let includes = D::Resource::include_paths(MAX_INCLUDE_DEPTH);
         if !includes.is_empty() {

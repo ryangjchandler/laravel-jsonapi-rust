@@ -12,7 +12,7 @@ You don't write schemas by hand. The OpenAPI 3.1 document comes from your routes
 pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(input): Valid<StorePost>,
-) -> laravel::Result<JsonApi<PostResource, 201>> {
+) -> laravel::Result<JsonApi<Created<PostResource>>> {
     // ...
 }
 ```
@@ -46,14 +46,15 @@ Then open `/docs/api` in your application.
 
 ## Documentation
 
-- [Overview and table of contents](docs/README.md)
+- [Table of contents](docs/README.md)
 - [Introduction](docs/introduction.md)
 - [Installation](docs/installation.md)
-- [API resources](docs/api-resources.md)
-- [JSON:API resources](docs/resources.md)
-- [Schemas from types](docs/schemas.md)
-- [Documenting handlers](docs/operations.md)
 - [Configuration](docs/configuration.md)
+- [API Resources](docs/api-resources.md)
+- [JSON:API Resources](docs/resources.md)
+- [Schemas](docs/schemas.md)
+- [Operations](docs/operations.md)
+- [Extending](docs/extending.md)
 
 ## Example
 

@@ -4,7 +4,7 @@ use laravel_jsonapi::openapi::SecurityScheme;
 use laravel_jsonapi::{Api, Apis};
 
 mod posts {
-    use laravel::http::{Json, NoContent, Query};
+    use laravel::http::{Created, Json, NoContent, Query};
     use laravel::routing::{Bound, RouteModel};
     use laravel::time::Timestamp;
     use laravel::validation::Valid;
@@ -177,8 +177,8 @@ mod posts {
 
     /// Create a post
     #[operation(tag = "Writing")]
-    pub async fn store(Valid(input): Valid<StorePost>) -> JsonApi<PostResource, 201> {
-        JsonApi::created(resource(Post {
+    pub async fn store(Valid(input): Valid<StorePost>) -> JsonApi<Created<PostResource>> {
+        PostResource::make(Created(&Post {
             id: 2,
             title: input.title,
         }))

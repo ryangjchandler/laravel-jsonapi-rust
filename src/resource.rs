@@ -71,6 +71,39 @@ pub trait ResourceData: Send {
     fn describe(context: &mut OperationContext<'_>) {
         let _ = context;
     }
+
+    /// The response status. [`Created`](laravel::http::Created) makes it `201`.
+    const STATUS: u16 = 200;
+}
+
+/// The data `D` with status `201 Created`, as `ResourceResponse<Created<PostResource>>`.
+impl<D: ResourceData> ResourceData for laravel::http::Created<D> {
+    type Resource = D::Resource;
+    const STATUS: u16 = 201;
+
+    fn data(&self) -> Value {
+        self.0.data()
+    }
+
+    fn data_schema(generator: &mut SchemaGenerator) -> Schema {
+        D::data_schema(generator)
+    }
+
+    fn extra(&self) -> Map<String, Value> {
+        self.0.extra()
+    }
+
+    fn extra_schema(generator: &mut SchemaGenerator) -> Vec<(&'static str, Schema)> {
+        D::extra_schema(generator)
+    }
+
+    fn schema_suffix() -> &'static str {
+        D::schema_suffix()
+    }
+
+    fn describe(context: &mut OperationContext<'_>) {
+        D::describe(context);
+    }
 }
 
 impl<R: JsonResource> ResourceData for R {
@@ -261,12 +294,14 @@ impl<R: JsonResource> ResourceData for crate::CursorPage<R> {
 }
 
 /// A response of one resource, or a `Vec` or paginator of them, wrapped in `data` as Laravel
-/// wraps a `JsonResource`. `STATUS` is its status code.
+/// wraps a `JsonResource`. Its status is `200`, or `201` for data wrapped in
+/// [`Created`](laravel::http::Created).
 ///
 /// A resource is a response on its own, so a handler can return `PostResource`. Use
 /// `ResourceResponse` for another status or to add top-level keys:
 ///
 /// ```
+/// use laravel::http::Created;
 /// use laravel_jsonapi::{JsonResource, ResourceResponse};
 ///
 /// #[derive(JsonResource)]
@@ -275,20 +310,20 @@ impl<R: JsonResource> ResourceData for crate::CursorPage<R> {
 ///     pub title: String,
 /// }
 ///
-/// async fn store() -> ResourceResponse<PostResource, 201> {
-///     ResourceResponse::created(PostResource { id: 1, title: "Hello".into() })
+/// async fn store() -> ResourceResponse<Created<PostResource>> {
+///     ResourceResponse::new(Created(PostResource { id: 1, title: "Hello".into() }))
 ///         .additional("message", "The post was created.")
 /// }
 /// ```
 #[derive(Debug, Clone)]
-pub struct ResourceResponse<D, const STATUS: u16 = 200> {
+pub struct ResourceResponse<D> {
     data: D,
     additional: Map<String, Value>,
     encoding: Option<Encoding>,
 }
 
 impl<D> ResourceResponse<D> {
-    /// A `200` response.
+    /// A `200` response, or `201` for data wrapped in [`Created`](laravel::http::Created).
     pub fn new(data: D) -> Self {
         Self {
             data,
@@ -296,18 +331,9 @@ impl<D> ResourceResponse<D> {
             encoding: None,
         }
     }
-
-    /// A `201` response, for a resource that was just created.
-    pub fn created(data: D) -> ResourceResponse<D, 201> {
-        ResourceResponse {
-            data,
-            additional: Map::new(),
-            encoding: None,
-        }
-    }
 }
 
-impl<D, const STATUS: u16> ResourceResponse<D, STATUS> {
+impl<D> ResourceResponse<D> {
     /// Adds a top-level key beside `data`, like Laravel's `additional`. A key the body already
     /// has, such as `meta`, is merged into when both are objects and replaced otherwise.
     #[must_use]
@@ -330,7 +356,7 @@ impl<D, const STATUS: u16> ResourceResponse<D, STATUS> {
     }
 }
 
-impl<D: ResourceData, const STATUS: u16> ResourceResponse<D, STATUS> {
+impl<D: ResourceData> ResourceResponse<D> {
     /// The response body: the data wrapped in the resource's key, then the paginator's keys and
     /// the `additional` ones. Data that isn't wrapped is the whole body, unless there are other
     /// keys, which wrap it in `data` anyway, as Laravel does.
@@ -358,9 +384,9 @@ impl<D: ResourceData, const STATUS: u16> ResourceResponse<D, STATUS> {
     }
 }
 
-impl<D: ResourceData, const STATUS: u16> laravel::http::IntoResponse for ResourceResponse<D, STATUS> {
+impl<D: ResourceData> laravel::http::IntoResponse for ResourceResponse<D> {
     fn into_response(self) -> laravel::http::Response {
-        let status = laravel::http::StatusCode::from_u16(STATUS).unwrap_or(laravel::http::StatusCode::OK);
+        let status = laravel::http::StatusCode::from_u16(D::STATUS).unwrap_or(laravel::http::StatusCode::OK);
         let encoding = self.encoding.unwrap_or_else(|| crate::format::default().encoding);
         let body = crate::encoding::to_vec(&self.body(), encoding);
         (
@@ -372,7 +398,7 @@ impl<D: ResourceData, const STATUS: u16> laravel::http::IntoResponse for Resourc
     }
 }
 
-impl<D: ResourceData, const STATUS: u16> DescribeResponse for ResourceResponse<D, STATUS> {
+impl<D: ResourceData> DescribeResponse for ResourceResponse<D> {
     fn describe(context: &mut OperationContext<'_>) {
         let resource = D::Resource::schema_name().unwrap_or(Cow::Borrowed("Resource"));
         let name = format!("{resource}{}Response", D::schema_suffix());
@@ -390,12 +416,12 @@ impl<D: ResourceData, const STATUS: u16> DescribeResponse for ResourceResponse<D
                 context.generator.define(name, schema)
             }
         };
-        let description = match STATUS {
+        let description = match D::STATUS {
             201 => "Created",
             _ => "Successful response",
         };
         context.response(
-            STATUS,
+            D::STATUS,
             Response::new(description).with_content("application/json", schema),
         );
         D::describe(context);

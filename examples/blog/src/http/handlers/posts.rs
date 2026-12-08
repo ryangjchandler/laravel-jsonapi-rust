@@ -60,7 +60,7 @@ pub async fn latest() -> laravel::Result<JsonApi<SimplePaginator<PostResource>>>
 pub async fn show(mut post: Post) -> laravel::Result<PostResource> {
     post.load((Post::user, Post::comments.with(Comment::user))).await?;
 
-    Ok(PostResource::from(&post))
+    Ok(PostResource::make(&post))
 }
 
 #[laravel::input(fills = Post)]
@@ -83,7 +83,7 @@ pub struct StorePost {
 pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(input): Valid<StorePost>,
-) -> laravel::Result<JsonApi<PostResource, 201>> {
+) -> laravel::Result<JsonApi<Created<PostResource>>> {
     let published_at = (input.status == Status::Published).then(laravel::now);
     let mut post = create!(Post {
         user: &user,
@@ -93,7 +93,7 @@ pub async fn store(
     .await?;
     post.load(Post::user).await?;
 
-    Ok(JsonApi::created(PostResource::from(&post)))
+    Ok(PostResource::make(Created(&post)))
 }
 
 #[laravel::input(fills = Post)]
@@ -119,7 +119,7 @@ pub async fn update(
     laravel::abort_unless(post.user_id == user.id, 403)?;
     update!(post { ..input }).await?;
 
-    Ok(PostResource::from(&post))
+    Ok(PostResource::make(&post))
 }
 
 /// Delete a post

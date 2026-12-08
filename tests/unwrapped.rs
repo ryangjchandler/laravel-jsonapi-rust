@@ -1,6 +1,7 @@
 //! `Api::without_wrapping` is process-wide, so these tests run in their own binary.
 
 use laravel::Application;
+use laravel::http::Created;
 use laravel::testing::prelude::*;
 use laravel_jsonapi::{Api, JsonResource, ResourceResponse, operation};
 
@@ -26,8 +27,8 @@ async fn index() -> ResourceResponse<Vec<UserResource>> {
 }
 
 #[operation]
-async fn store() -> ResourceResponse<UserResource, 201> {
-    ResourceResponse::created(UserResource { id: 3 }).additional("message", "Created.")
+async fn store() -> ResourceResponse<Created<UserResource>> {
+    ResourceResponse::new(Created(UserResource { id: 3 })).additional("message", "Created.")
 }
 
 #[operation]

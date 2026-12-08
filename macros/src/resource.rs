@@ -248,6 +248,24 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             pub fn collection<__C: ::laravel_jsonapi::IntoResources<Self>>(models: __C) -> ::laravel_jsonapi::JsonApi<__C::Output> {
                 ::laravel_jsonapi::JsonApi::new(::laravel_jsonapi::IntoResources::into_resources(models))
             }
+
+            /// Converts a model into this resource with its `From<&Model>` implementation, like
+            /// Laravel's `PostResource::make($post)`. Pass `Created(&post)`, with
+            /// `laravel::http::Created`, for a `JsonApi<Created<Self>>` response, with status 201. See
+            /// [`IntoResource`](::laravel_jsonapi::IntoResource).
+            #[allow(dead_code)]
+            pub fn make<__M: ::laravel_jsonapi::IntoResource<Self>>(model: __M) -> __M::Output {
+                ::laravel_jsonapi::IntoResource::into_resource(model)
+            }
+        }
+
+        #[automatically_derived]
+        impl ::laravel_jsonapi::__private::CreatedResponse for #ident {
+            type Created = ::laravel_jsonapi::JsonApi<::laravel_jsonapi::prelude::Created<Self>>;
+
+            fn created(self) -> Self::Created {
+                ::laravel_jsonapi::JsonApi::new(::laravel_jsonapi::prelude::Created(self))
+            }
         }
 
         /// The resource responds as a JSON:API document, as `JsonApi::new(resource)` does. Use

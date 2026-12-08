@@ -31,8 +31,8 @@ pub use crate::format::Format;
 #[cfg(feature = "database")]
 pub use crate::jsonapi::{CursorPage, ModelRelation};
 pub use crate::jsonapi::{
-    Document, DocumentKind, DocumentQuery, IntoResources, InvalidInclude, JsonApi, JsonApiResource, Primary, Related,
-    Relationship, RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When,
+    Document, DocumentKind, DocumentQuery, IntoResource, IntoResources, InvalidInclude, JsonApi, JsonApiResource,
+    Primary, Related, Relationship, RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When,
 };
 pub use crate::resource::{JsonResource, ResourceData, ResourceResponse};
 pub use crate::schema::{SchemaGenerator, ToSchema};
@@ -119,13 +119,15 @@ pub mod prelude {
         Api, Apis, Encoding, Exposure, Format, JsonApi, JsonApiResource, JsonResource, Relationship, ResourceResponse,
         ToSchema, Ui, When, operation,
     };
+    /// The marker for `PostResource::make(Created(&post))`, which responds with 201.
+    pub use laravel::http::Created;
 }
 
 #[doc(hidden)]
 pub mod __private {
     pub use crate::describe::OperationEntry;
     pub use crate::describe::probe;
-    pub use crate::jsonapi::RelationshipField;
+    pub use crate::jsonapi::{CreatedResponse, RelationshipField};
     pub use crate::rules;
     pub use inventory;
     pub use laravel::http::{IntoResponse, Response};

@@ -1,4 +1,5 @@
 use laravel::Application;
+use laravel::http::Created;
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
 use laravel_jsonapi::{Api, JsonResource, ResourceResponse, When, operation};
@@ -50,13 +51,13 @@ fn users() -> Vec<User> {
 /// Show a user
 #[operation]
 async fn show() -> UserResource {
-    UserResource::from(&users()[1])
+    UserResource::make(&users()[1])
 }
 
 /// Create a user
 #[operation]
-async fn store() -> ResourceResponse<UserResource, 201> {
-    ResourceResponse::created(UserResource::from(&users()[0])).additional("message", "Created.")
+async fn store() -> ResourceResponse<Created<UserResource>> {
+    UserResource::make(Created(&users()[0])).additional("message", "Created.")
 }
 
 /// List users
