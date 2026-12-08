@@ -16,14 +16,14 @@ To get started, add the crate to your application's `Cargo.toml`:
 
 ```toml
 [dependencies]
-laravel-jsonapi = "0.0.7"
+laravel-jsonapi = "0.0.8"
 ```
 
 If your application uses Laravel Rust's database support, you should also enable the `database` feature. It adds cursor pagination through `CursorPage` and lets `Relationship::of` read your models' relations:
 
 ```toml
 [dependencies]
-laravel-jsonapi = { version = "0.0.7", features = ["database"] }
+laravel-jsonapi = { version = "0.0.8", features = ["database"] }
 ```
 
 ## Registering the Provider

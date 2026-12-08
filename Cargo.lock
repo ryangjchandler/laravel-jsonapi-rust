@@ -1610,7 +1610,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-jsonapi"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "clap",
  "form_urlencoded",
@@ -1626,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-jsonapi-macros"
-version = "0.0.7"
+version = "0.0.8"
 dependencies = [
  "proc-macro2",
  "quote",
