@@ -47,7 +47,7 @@ async fn the_api_contract_is_stable(app: Application) {
 To document more than one API, such as `/api/v1` and `/api/v2`, or a public and an internal API, register `Apis` instead of `Api`:
 
 ```rust
-use laravel_jsonapi::{Api, Apis};
+use laravel_jsonapi::prelude::*;
 
 providers.add(
     Apis::new()

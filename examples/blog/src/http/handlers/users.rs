@@ -1,5 +1,5 @@
 use laravel::prelude::*;
-use laravel_jsonapi::{JsonApi, operation};
+use laravel_jsonapi::prelude::*;
 
 use crate::http::resources::UserResource;
 use crate::models::User;

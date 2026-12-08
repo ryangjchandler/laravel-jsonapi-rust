@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::pagination::{Paginator, SimplePaginator};
 use laravel::prelude::*;
 use laravel::validation::Sometimes;
-use laravel_jsonapi::{CursorPage, JsonApi, ToSchema, operation};
+use laravel_jsonapi::prelude::*;
 
 use crate::http::resources::PostResource;
 use crate::models::{Comment, Post, Status, User};

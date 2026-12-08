@@ -4,8 +4,7 @@ pub mod routes;
 
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
-use laravel_jsonapi::Api;
-use laravel_jsonapi::openapi::SecurityScheme;
+use laravel_jsonapi::prelude::*;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 

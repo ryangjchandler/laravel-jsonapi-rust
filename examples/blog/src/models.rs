@@ -3,7 +3,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{BelongsTo, HasMany, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use laravel_jsonapi::ToSchema;
+use laravel_jsonapi::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// Whether readers can see a post.

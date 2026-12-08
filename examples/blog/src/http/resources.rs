@@ -1,7 +1,7 @@
 //! The API's JSON:API resources: what each model looks like to clients.
 
 use laravel::time::Timestamp;
-use laravel_jsonapi::{JsonApiResource, Relationship, When};
+use laravel_jsonapi::prelude::*;
 
 use crate::models::{Comment, Post, Status, User};
 

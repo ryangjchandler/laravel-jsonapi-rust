@@ -7,7 +7,7 @@ A resource is a struct that derives `JsonApiResource`. This is the Rust counterp
 - Every other field is an attribute.
 
 ```rust
-use laravel_jsonapi::{JsonApiResource, Relationship, When};
+use laravel_jsonapi::prelude::*;
 
 /// A blog post.
 #[derive(JsonApiResource)]

@@ -34,7 +34,7 @@ laravel-jsonapi = "0.0.6"
 ```
 
 ```rust
-use laravel_jsonapi::Api;
+use laravel_jsonapi::prelude::*;
 
 Application::configure()
     .with_providers(|providers| {

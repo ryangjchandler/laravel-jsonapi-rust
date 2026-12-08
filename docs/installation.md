@@ -10,8 +10,7 @@ Enable the `database` feature for `CursorPage` and `Relationship::of`, which nee
 Register the provider in `src/app.rs`:
 
 ```rust
-use laravel_jsonapi::Api;
-use laravel_jsonapi::openapi::SecurityScheme;
+use laravel_jsonapi::prelude::*;
 
 Application::configure()
     .with_providers(|providers| {
@@ -23,6 +22,8 @@ Application::configure()
         );
     })
 ```
+
+`laravel_jsonapi::prelude::*` imports `Api`, `SecurityScheme`, both kinds of resource and their responses, `ToSchema`, and `#[operation]`. The examples in these guides assume it, beside `laravel::prelude::*`.
 
 Then open:
 

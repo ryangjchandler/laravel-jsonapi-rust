@@ -83,10 +83,43 @@ pub use laravel_jsonapi_macros::JsonApiResource;
 /// Derives a plain API resource, like Laravel's `JsonResource`: [`JsonResource`], `Serialize`,
 /// and [`ToSchema`]. The resource responds as `{"data": {...}}`, leaves out [`When`] fields that
 /// are missing, and reads `serde` and `#[schema(..)]` attributes as `ToSchema` does.
+///
+/// `#[resource(wrap = "user")]` wraps it in another key, and `#[resource(wrap = None)]` doesn't
+/// wrap it, like Laravel's `$wrap`:
+///
+/// ```
+/// use laravel_jsonapi::JsonResource;
+///
+/// #[derive(JsonResource)]
+/// #[resource(wrap = None)]
+/// pub struct HealthResource {
+///     pub ok: bool,
+/// }
+/// ```
 pub use laravel_jsonapi_macros::JsonResource;
 
 /// Documents a handler from its argument and return types, and its doc comment.
 pub use laravel_jsonapi_macros::operation;
+
+/// The types and macros most applications use, to import with one line beside
+/// `laravel::prelude::*`:
+///
+/// ```
+/// use laravel_jsonapi::prelude::*;
+/// ```
+///
+/// It has the [`Api`] provider and its options, both kinds of resource and their responses,
+/// [`ToSchema`], and [`#[operation]`](macro@operation). The traits and types for describing your
+/// own extractors and documents stay at the crate root.
+pub mod prelude {
+    #[cfg(feature = "database")]
+    pub use crate::CursorPage;
+    pub use crate::openapi::SecurityScheme;
+    pub use crate::{
+        Api, Apis, Encoding, Exposure, Format, JsonApi, JsonApiResource, JsonResource, Relationship, ResourceResponse,
+        ToSchema, Ui, When, operation,
+    };
+}
 
 #[doc(hidden)]
 pub mod __private {

@@ -3,7 +3,7 @@
 A plain API resource is the Rust counterpart of Laravel's `JsonResource`: a struct that describes what a model looks like to clients, without the JSON:API document shape. Use it when your API answers with plain JSON. For JSON:API, see [JSON:API resources](resources.md).
 
 ```rust
-use laravel_jsonapi::{JsonResource, When};
+use laravel_jsonapi::prelude::*;
 
 /// A blog post.
 #[derive(JsonResource)]
