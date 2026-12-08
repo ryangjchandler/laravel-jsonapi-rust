@@ -110,7 +110,7 @@ pub struct UpdatePost {
 /// Update a post
 ///
 /// Changes only the fields the request sends.
-#[operation]
+#[operation(authorizes)]
 pub async fn update(
     Authenticated(user): Authenticated<User>,
     mut post: Post,
@@ -123,7 +123,7 @@ pub async fn update(
 }
 
 /// Delete a post
-#[operation]
+#[operation(authorizes)]
 pub async fn destroy(Authenticated(user): Authenticated<User>, post: Post) -> laravel::Result<NoContent> {
     laravel::abort_unless(post.user_id == user.id, 403)?;
     post.delete().await?;

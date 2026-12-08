@@ -5,6 +5,7 @@ Add `#[operation]` to a handler. Each argument and the return type contribute wh
 | Type | Adds |
 | --- | --- |
 | `Valid<T>`, `ValidRequest<T>`, `Json<T>` | JSON request body, `422` |
+| `Valid<T>` where `T` has `#[validate(authenticated)]` / `#[validate(authorize(..))]` | `401` and the security scheme / `403` |
 | `Query<T>` | query parameters from `T`'s fields, `422` |
 | `Params<T>` | path parameter schemas from `T`'s fields |
 | a `#[model]` / `RouteModel` argument, `Bound<T>` | the path parameter's key type, `404` |
@@ -12,7 +13,7 @@ Add `#[operation]` to a handler. Each argument and the return type contribute wh
 | `JsonApi<D, S>` | status `S` with the document schema, `include`, `fields[type]`, `page`, `400` |
 | `Json<T>` / `Created<T>` / `NoContent` / `Redirect` / `String` | `200` / `201` / `204` / `302` / `200 text/plain` |
 
-Other arguments, such as `Session`, `Inject<T>`, or `Request`, are ignored. Routes behind the `Authenticate` middleware also count as authenticated.
+Other arguments, such as `Session`, `Inject<T>`, or `Request`, are ignored. Routes behind the `Authenticate` middleware also count as authenticated, and routes behind `RequireVerifiedEmail` get a `403`.
 
 The attribute takes options:
 
@@ -20,7 +21,21 @@ The attribute takes options:
 #[operation(tag = "Writing", summary = "Create a post", operation_id = "createPost", deprecated)]
 #[operation(hidden)] // leave the route out of the document
 #[operation(query = PostFilters)] // document a query the handler parses itself
+#[operation(authorizes)] // the handler can answer `403`, such as with `abort_unless(.., 403)`
 ```
+
+Rust's own `#[deprecated]` also deprecates the operation, and its note is added to the description:
+
+```rust
+/// Show a post
+#[operation]
+#[deprecated(note = "Use `GET /posts/{post}` instead.")]
+pub async fn legacy_show(post: Post) -> laravel::Result<JsonApi<PostResource>> {
+    // ...
+}
+```
+
+Routing a deprecated handler warns as calling any deprecated function does; add `#[allow(deprecated)]` to the routes function.
 
 `query = T` takes a type that derives `ToSchema` and lists its fields as query parameters. Use it when the handler reads the query string by hand instead of through an extractor. It can repeat, and `#[serde(rename = "filter[status]")]` names a parameter.
 

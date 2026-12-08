@@ -2,7 +2,8 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Data, DeriveInput, Fields, GenericParam, Generics, parse_quote};
+use syn::punctuated::Punctuated;
+use syn::{Data, DeriveInput, Fields, GenericParam, Generics, Meta, Token, parse_quote};
 
 use crate::attrs::{SchemaAttrs, SerdeContainer, SerdeField, docs, last_segment, rename, validation};
 
@@ -67,9 +68,19 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         quote!(::core::option::Option::Some(::std::borrow::Cow::Borrowed(#name)))
     };
 
+    let describe_input = input_access(&input.attrs).map(|access| {
+        quote! {
+            fn __describe_input(context: &mut ::laravel_jsonapi::OperationContext<'_>) {
+                #access
+            }
+        }
+    });
+
     Ok(quote! {
         #[automatically_derived]
         impl #impl_generics ::laravel_jsonapi::ToSchema for #ident #ty_generics #where_clause {
+            #describe_input
+
             fn schema_name() -> ::core::option::Option<::std::borrow::Cow<'static, str>> {
                 #name
             }
@@ -82,6 +93,26 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         }
     })
+}
+
+/// What the struct's `#[validate(authenticated)]` or `#[validate(authorize(..))]` setting adds to
+/// an operation that takes it as a validated input: a `401` or a `403`.
+fn input_access(attrs: &[syn::Attribute]) -> Option<TokenStream> {
+    let mut code = None;
+    for attr in attrs.iter().filter(|attr| attr.path().is_ident("validate")) {
+        let Ok(settings) = attr.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) else {
+            continue;
+        };
+        for setting in &settings {
+            if setting.path().is_ident("authenticated") {
+                code = Some(quote!(context.requires_authentication();));
+            } else if setting.path().is_ident("authorize") {
+                // A policy denies guests with a `403` too, so the operation stays public.
+                code = Some(quote!(context.error(403, "This action is unauthorized.");));
+            }
+        }
+    }
+    code
 }
 
 /// Adds `T: ToSchema` for each type parameter.

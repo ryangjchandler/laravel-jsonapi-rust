@@ -46,6 +46,13 @@ pub trait ToSchema {
     fn optional() -> bool {
         false
     }
+
+    /// Adds the responses that submitting this type as a validated input can produce, such as the
+    /// `403` of `#[validate(authorize(..))]`. The derive implements it.
+    #[doc(hidden)]
+    fn __describe_input(context: &mut crate::OperationContext<'_>) {
+        let _ = context;
+    }
 }
 
 /// Builds schemas and collects the named ones as components.

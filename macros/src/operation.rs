@@ -15,6 +15,7 @@ pub struct Options {
     description: Option<String>,
     operation_id: Option<String>,
     deprecated: bool,
+    authorizes: bool,
     hidden: bool,
     query: Vec<Type>,
 }
@@ -41,17 +42,46 @@ impl Parse for Options {
                 options.query.push(meta.value()?.parse()?);
             } else if meta.path.is_ident("deprecated") {
                 options.deprecated = true;
+            } else if meta.path.is_ident("authorizes") {
+                options.authorizes = true;
             } else if meta.path.is_ident("hidden") || meta.path.is_ident("exclude") {
                 options.hidden = true;
             } else {
                 return Err(meta.error(
-                    "unknown `operation` option: expected `tag`, `tags`, `summary`, `description`, `operation_id`, `query`, `deprecated`, or `hidden`",
+                    "unknown `operation` option: expected `tag`, `tags`, `summary`, `description`, `operation_id`, `query`, `deprecated`, `authorizes`, or `hidden`",
                 ));
             }
             Ok(())
         });
         syn::parse::Parser::parse2(parser, input.parse()?)?;
         Ok(options)
+    }
+}
+
+/// The note of `#[deprecated = ".."]` or `#[deprecated(note = "..")]`.
+fn deprecation_note(attr: &syn::Attribute) -> Option<String> {
+    match &attr.meta {
+        syn::Meta::NameValue(pair) => match &pair.value {
+            syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(note),
+                ..
+            }) => Some(note.value()),
+            _ => None,
+        },
+        syn::Meta::List(_) => {
+            let mut note = None;
+            let _ = attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("note") {
+                    note = Some(meta.value()?.parse::<LitStr>()?.value());
+                } else {
+                    // `since = ".."`.
+                    let _ = meta.value()?.parse::<syn::Expr>()?;
+                }
+                Ok(())
+            });
+            note
+        }
+        syn::Meta::Path(_) => None,
     }
 }
 
@@ -69,14 +99,29 @@ pub fn expand(options: Options, function: ItemFn) -> syn::Result<TokenStream> {
     let generic = !function.sig.generics.params.is_empty();
     let (doc_summary, doc_description) = split_docs(docs(&function.attrs));
     let summary = options.summary.or(doc_summary);
-    let description = options.description.or(doc_description);
+    let mut description = options.description.or(doc_description);
+    // Rust's own `#[deprecated]` deprecates the operation, and its note joins the description.
+    let mut deprecated = options.deprecated;
+    for attr in function.attrs.iter().filter(|attr| attr.path().is_ident("deprecated")) {
+        deprecated = true;
+        if let Some(note) = deprecation_note(attr) {
+            let note = format!("**Deprecated:** {note}");
+            description = Some(match description {
+                Some(text) => format!("{text}\n\n{note}"),
+                None => note,
+            });
+        }
+    }
     let option = |value: Option<String>| match value {
         Some(value) => quote!(::core::option::Option::Some(#value)),
         None => quote!(::core::option::Option::None),
     };
     let (summary, description, operation_id) = (option(summary), option(description), option(options.operation_id));
     let tags = &options.tags;
-    let (deprecated, hidden) = (options.deprecated, options.hidden);
+    let hidden = options.hidden;
+    let forbidden = options
+        .authorizes
+        .then(|| quote!(context.error(403, "This action is unauthorized.");));
 
     let arguments: Vec<TokenStream> = if generic {
         Vec::new()
@@ -125,6 +170,7 @@ pub fn expand(options: Options, function: ItemFn) -> syn::Result<TokenStream> {
             };
             #(#arguments)*
             #(#query)*
+            #forbidden
             #response
         }
 

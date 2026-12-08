@@ -369,6 +369,136 @@ fn app() -> Application {
         .create()
 }
 
+mod access {
+    use laravel::auth::{Authenticatable, RememberToken, policy};
+    use laravel::hash::PasswordHash;
+    use laravel::http::NoContent;
+    use laravel::routing::Bound;
+    use laravel::validation::Valid;
+    use laravel_jsonapi::{ToSchema, operation};
+
+    use super::posts::Post;
+
+    #[derive(Clone, Authenticatable)]
+    pub struct User {
+        pub id: i64,
+        pub password: Option<PasswordHash>,
+        pub remember_token: Option<RememberToken>,
+    }
+
+    pub struct PostPolicy;
+
+    #[policy]
+    impl PostPolicy {
+        pub fn update(user: &User, post: &Post) -> bool {
+            user.id.cast_unsigned() == post.id
+        }
+    }
+
+    #[laravel::input]
+    #[derive(ToSchema)]
+    #[validate(authorize(PostPolicy::update, route("post")))]
+    pub struct RenamePost {
+        #[validate(required)]
+        pub title: String,
+    }
+
+    #[operation]
+    pub async fn rename(_post: Bound<Post>, Valid(_input): Valid<RenamePost>) -> NoContent {
+        NoContent
+    }
+
+    /// Archive a post
+    #[operation(authorizes)]
+    pub async fn archive(_post: Bound<Post>) -> NoContent {
+        NoContent
+    }
+
+    /// Publish a post
+    #[operation]
+    pub async fn publish() -> NoContent {
+        NoContent
+    }
+
+    /// Show a post, the old way
+    ///
+    /// Returns the post.
+    #[operation]
+    #[deprecated(note = "Use `GET /posts/{post}` instead.")]
+    pub async fn legacy() -> NoContent {
+        NoContent
+    }
+
+    #[deprecated]
+    #[operation]
+    pub async fn ancient() -> NoContent {
+        NoContent
+    }
+}
+
+#[allow(deprecated)]
+fn app_with_access_rules() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(Api::new());
+        })
+        .with_routing(|routing, _| {
+            routing.api(|route| {
+                route.patch("/posts/{post}", access::rename);
+                route.post("/posts/{post}/archive", access::archive);
+                route
+                    .post("/posts/{post}/publish", access::publish)
+                    .middleware(laravel::auth::RequireVerifiedEmail);
+                route.get("/legacy", access::legacy);
+                route.get("/ancient", access::ancient);
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = app_with_access_rules)]
+async fn access_rules_and_deprecations_are_documented(app: Application) {
+    let doc = app.get("/docs/api.json").await.assert_ok().json();
+    let responses = |path: &str, method: &str| -> Vec<String> {
+        doc["paths"][path][method]["responses"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    };
+
+    // A policy denies guests with a `403` too, so the policy alone doesn't add a `401`.
+    let rename = responses("/posts/{post}", "patch");
+    assert!(rename.contains(&"403".to_owned()), "{rename:?}");
+    assert!(!rename.contains(&"401".to_owned()), "{rename:?}");
+    assert!(responses("/posts/{post}/archive", "post").contains(&"403".to_owned()));
+    let publish = &doc["paths"]["/posts/{post}/publish"]["post"]["responses"]["403"];
+    assert_eq!(publish["description"], "Your email address is not verified.");
+
+    let legacy = &doc["paths"]["/legacy"]["get"];
+    assert_eq!(legacy["deprecated"], true);
+    assert_eq!(
+        legacy["description"],
+        "Returns the post.\n\n**Deprecated:** Use `GET /posts/{post}` instead."
+    );
+    assert_eq!(
+        doc["paths"]["/ancient"]["get"]["deprecated"], true,
+        "`#[deprecated]` above `#[operation]`"
+    );
+
+    // Operations without these stay as they were.
+    for (path, method) in [("/posts/{post}/archive", "post"), ("/legacy", "get")] {
+        assert!(!responses(path, method).contains(&"401".to_owned()));
+    }
+    assert!(
+        doc["paths"]["/posts/{post}/archive"]["post"]
+            .get("deprecated")
+            .is_none()
+    );
+}
+
 fn app_with_two_documents() -> Application {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))

@@ -340,6 +340,9 @@ impl Api {
                 if authenticated {
                     context.error(401, "Unauthenticated");
                 }
+                if requires_verified_email(route) {
+                    context.error(403, "Your email address is not verified.");
+                }
                 if operation.responses.is_empty() {
                     operation.add_response("200", crate::openapi::Response::new("Successful response"));
                 }
@@ -654,6 +657,13 @@ fn requires_authentication(route: &RouteInfo) -> bool {
     route.middleware.iter().any(|middleware| {
         let name = middleware.rsplit("::").next().unwrap_or(middleware);
         name == "Authenticate" || name.starts_with("Authenticate<") || name == "auth"
+    })
+}
+
+fn requires_verified_email(route: &RouteInfo) -> bool {
+    route.middleware.iter().any(|middleware| {
+        let name = middleware.rsplit("::").next().unwrap_or(middleware);
+        name == "RequireVerifiedEmail" || name == "verified"
     })
 }
 

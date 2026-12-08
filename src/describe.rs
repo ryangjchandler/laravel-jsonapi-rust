@@ -139,6 +139,7 @@ impl<T: ToSchema + laravel::validation::ValidatesRequest> DescribeArgument for l
     fn describe(context: &mut OperationContext<'_>) {
         let schema = context.generator.subschema::<T>();
         context.json_body(schema);
+        T::__describe_input(context);
         context.validation_error();
     }
 }
