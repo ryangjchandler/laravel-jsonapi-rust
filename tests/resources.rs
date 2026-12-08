@@ -2,7 +2,7 @@ use laravel::Application;
 use laravel::http::Created;
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
-use laravel_jsonapi::{Api, JsonResource, ResourceResponse, When, operation};
+use laravel_jsonapi::{Api, JsonResource, ResourceResponse, When, operation, when};
 
 struct User {
     id: u64,
@@ -27,7 +27,7 @@ impl From<&User> for UserResource {
         Self {
             id: user.id,
             display_name: user.name.clone(),
-            email: When::when(user.id == 1, || user.email.clone()),
+            email: when(user.id == 1, || user.email.clone()),
             internal: 0,
         }
     }

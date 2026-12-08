@@ -397,10 +397,10 @@ impl<T: RelationshipData> RelationshipField for Relationship<T> {
 /// An attribute that's only sometimes in the document, like Laravel's `when`.
 ///
 /// ```
-/// use laravel_jsonapi::When;
+/// use laravel_jsonapi::{When, when};
 ///
 /// let is_admin = false;
-/// let email = When::when(is_admin, || "taylor@example.com".to_owned());
+/// let email = when(is_admin, || "taylor@example.com".to_owned());
 /// assert!(email.is_missing());
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -440,6 +440,26 @@ impl<T> When<T> {
             Self::Missing => None,
         }
     }
+}
+
+/// The value when `condition` holds, otherwise a missing attribute, like Laravel's
+/// `$this->when(..)`. The same as [`When::when`].
+///
+/// ```
+/// use laravel_jsonapi::prelude::*;
+///
+/// let is_admin = false;
+/// let email: When<String> = when(is_admin, || "taylor@example.com".to_owned());
+/// assert!(email.is_missing());
+/// ```
+pub fn when<T>(condition: bool, value: impl FnOnce() -> T) -> When<T> {
+    When::when(condition, value)
+}
+
+/// The value when it's `Some`, otherwise a missing attribute, like Laravel's
+/// `$this->whenNotNull(..)`. The same as [`When::when_some`].
+pub fn when_some<T>(value: Option<T>) -> When<T> {
+    When::when_some(value)
 }
 
 impl<T> From<T> for When<T> {

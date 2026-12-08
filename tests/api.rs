@@ -8,7 +8,7 @@ mod posts {
     use laravel::routing::{Bound, RouteModel};
     use laravel::time::Timestamp;
     use laravel::validation::Valid;
-    use laravel_jsonapi::{JsonApi, JsonApiResource, Relationship, ToSchema, When, operation};
+    use laravel_jsonapi::{JsonApi, JsonApiResource, Relationship, ToSchema, When, operation, when};
     use serde::{Deserialize, Serialize};
 
     #[derive(Clone, Copy, Debug, Serialize, Deserialize, ToSchema, laravel::Enum)]
@@ -79,7 +79,7 @@ mod posts {
         UserResource {
             id: 1,
             name: "Taylor".into(),
-            email: When::when(admin, || "taylor@example.com".into()),
+            email: when(admin, || "taylor@example.com".into()),
         }
     }
 

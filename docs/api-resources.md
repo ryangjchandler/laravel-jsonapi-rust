@@ -62,13 +62,13 @@ impl From<&Post> for PostResource {
     fn from(post: &Post) -> Self {
         Self {
             id: post.id,
-            draft_notes: When::when(post.is_draft(), || post.notes.clone()),
+            draft_notes: when(post.is_draft(), || post.notes.clone()),
         }
     }
 }
 ```
 
-When the condition is false, the attribute is left out of the response entirely. `When::when_some(option)` does the same for an `Option`, like Laravel's `whenNotNull`. In the OpenAPI document, a `When` field is optional.
+When the condition is false, the attribute is left out of the response entirely. `when_some(option)` does the same for an `Option`, like Laravel's `whenNotNull`. Both functions are in the prelude. In the OpenAPI document, a `When` field is optional.
 
 ## Returning Resources
 

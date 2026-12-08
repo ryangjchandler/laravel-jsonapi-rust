@@ -21,7 +21,7 @@ impl UserResource {
         Self {
             id: user.id,
             name: user.name.clone(),
-            email: When::when(viewer == Some(user.id), || user.email.clone()),
+            email: when(viewer == Some(user.id), || user.email.clone()),
         }
     }
 }

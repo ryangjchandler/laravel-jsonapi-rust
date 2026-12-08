@@ -97,10 +97,10 @@ pub draft_notes: When<String>,
 ```
 
 ```rust
-draft_notes: When::when(post.is_draft(), || post.notes.clone()),
+draft_notes: when(post.is_draft(), || post.notes.clone()),
 ```
 
-When the condition is false, the attribute is left out of the resource entirely. `When::when_some(option)` does the same for an `Option`, like Laravel's `whenNotNull`.
+When the condition is false, the attribute is left out of the resource entirely. `when_some(option)` does the same for an `Option`, like Laravel's `whenNotNull`. Both functions are in the prelude.
 
 ### Reserved Names
 
