@@ -44,6 +44,7 @@ export default defineConfig({
       {
         text: 'Building your API',
         items: [
+          { text: 'API resources', link: '/api-resources' },
           { text: 'JSON:API resources', link: '/resources' },
           { text: 'Schemas from types', link: '/schemas' },
           { text: 'Documenting handlers', link: '/operations' },

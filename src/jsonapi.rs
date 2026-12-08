@@ -944,6 +944,14 @@ impl<R> CursorPage<R> {
     pub fn items(&self) -> &[R] {
         &self.items
     }
+
+    pub(crate) const fn links(&self) -> &Map<String, Value> {
+        &self.links
+    }
+
+    pub(crate) const fn meta(&self) -> &Map<String, Value> {
+        &self.meta
+    }
 }
 
 #[cfg(feature = "database")]

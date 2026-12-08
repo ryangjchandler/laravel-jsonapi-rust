@@ -76,6 +76,7 @@ pub struct Api {
     tags: Vec<Tag>,
     middleware: MiddlewareGroup,
     format: Option<crate::Format>,
+    without_wrapping: bool,
     /// The API paths of other documents nested under this one's, and every document's docs
     /// routes, which it leaves out.
     excluded: Vec<String>,
@@ -128,6 +129,7 @@ impl Api {
             tags: Vec::new(),
             middleware: MiddlewareGroup::new(),
             format: None,
+            without_wrapping: false,
             excluded: Vec::new(),
         }
     }
@@ -272,6 +274,15 @@ impl Api {
     #[must_use]
     pub fn format(mut self, format: crate::Format) -> Self {
         self.format = Some(format);
+        self
+    }
+
+    /// Stops wrapping [`JsonResource`](crate::JsonResource) responses in `data`, like Laravel's
+    /// `JsonResource::withoutWrapping()`. It's applied to the whole application when the provider
+    /// registers. See [`resource::without_wrapping`](crate::resource::without_wrapping).
+    #[must_use]
+    pub const fn without_wrapping(mut self) -> Self {
+        self.without_wrapping = true;
         self
     }
 
@@ -509,6 +520,9 @@ impl ServiceProvider for Apis {
                 "API documents set different response formats; set `format` on one of them"
             );
             crate::format::set_default(format);
+        }
+        if self.apis.iter().any(|api| api.without_wrapping) {
+            crate::resource::without_wrapping();
         }
 
         let prefixes: Vec<String> = self.apis.iter().map(|api| api.prefix().to_owned()).collect();

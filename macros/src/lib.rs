@@ -3,6 +3,7 @@
 extern crate proc_macro;
 
 mod attrs;
+mod json_resource;
 mod operation;
 mod resource;
 mod to_schema;
@@ -22,6 +23,14 @@ pub fn derive_to_schema(input: TokenStream) -> TokenStream {
 pub fn derive_json_api_resource(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     resource::expand(input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+#[proc_macro_derive(JsonResource, attributes(resource, schema, serde, validate))]
+pub fn derive_json_resource(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    json_resource::expand(input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

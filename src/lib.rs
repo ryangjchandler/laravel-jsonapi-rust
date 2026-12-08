@@ -18,6 +18,7 @@ pub mod encoding;
 pub mod format;
 pub mod jsonapi;
 pub mod openapi;
+pub mod resource;
 #[doc(hidden)]
 pub mod rules;
 pub mod schema;
@@ -33,6 +34,7 @@ pub use crate::jsonapi::{
     Document, DocumentKind, DocumentQuery, IntoResources, InvalidInclude, JsonApi, JsonApiResource, Primary, Related,
     Relationship, RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When,
 };
+pub use crate::resource::{JsonResource, ResourceData, ResourceResponse};
 pub use crate::schema::{SchemaGenerator, ToSchema};
 
 /// Derives [`ToSchema`] from a struct's or enum's fields, doc comments, `serde` attributes, and
@@ -78,6 +80,11 @@ pub use laravel_jsonapi_macros::ToSchema;
 /// ```
 pub use laravel_jsonapi_macros::JsonApiResource;
 
+/// Derives a plain API resource, like Laravel's `JsonResource`: [`JsonResource`], `Serialize`,
+/// and [`ToSchema`]. The resource responds as `{"data": {...}}`, leaves out [`When`] fields that
+/// are missing, and reads `serde` and `#[schema(..)]` attributes as `ToSchema` does.
+pub use laravel_jsonapi_macros::JsonResource;
+
 /// Documents a handler from its argument and return types, and its doc comment.
 pub use laravel_jsonapi_macros::operation;
 
@@ -88,6 +95,8 @@ pub mod __private {
     pub use crate::jsonapi::RelationshipField;
     pub use crate::rules;
     pub use inventory;
+    pub use laravel::http::{IntoResponse, Response};
+    pub use serde;
     pub use serde_json;
 
     use serde_json::{Map, Value};
