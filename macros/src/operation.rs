@@ -85,6 +85,82 @@ fn deprecation_note(attr: &syn::Attribute) -> Option<String> {
     }
 }
 
+/// The error responses a handler's body can return with laravel-rust's `abort!(status)`,
+/// `abort(status)`, `abort_with(status, message)`, `abort_if(condition, status)`, and
+/// `abort_unless(condition, status)`, where the status is a literal number or a `StatusCode`
+/// constant. Code inside other macros and nested items isn't read.
+#[derive(Default)]
+struct Aborts {
+    /// Each status, as an expression that evaluates to a `u16`, with a literal message.
+    found: Vec<(TokenStream, Option<String>)>,
+    seen: Vec<String>,
+}
+
+impl Aborts {
+    fn add(&mut self, status: &syn::Expr, message: Option<&syn::Expr>) {
+        let status = match status {
+            syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Int(code),
+                ..
+            }) => match code.base10_parse::<u16>() {
+                Ok(code @ 100..=599) => quote!(#code),
+                _ => return,
+            },
+            // `StatusCode::FORBIDDEN` or `laravel::http::StatusCode::FORBIDDEN`.
+            syn::Expr::Path(path)
+                if path.path.segments.len() >= 2
+                    && path.path.segments[path.path.segments.len() - 2].ident == "StatusCode" =>
+            {
+                quote!(#path.as_u16())
+            }
+            _ => return,
+        };
+        let key = status.to_string();
+        if self.seen.contains(&key) {
+            return;
+        }
+        self.seen.push(key);
+        // A message with `{..}` placeholders is formatted at runtime, so only a plain one is kept.
+        let message = match message {
+            Some(syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(text),
+                ..
+            })) if !text.value().contains('{') => Some(text.value()),
+            _ => None,
+        };
+        self.found.push((status, message));
+    }
+}
+
+impl<'ast> syn::visit::Visit<'ast> for Aborts {
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        if let syn::Expr::Path(path) = &*call.func
+            && let Some(last) = path.path.segments.last()
+        {
+            let args: Vec<&syn::Expr> = call.args.iter().collect();
+            match (last.ident.to_string().as_str(), args.as_slice()) {
+                ("abort", [status]) => self.add(status, None),
+                ("abort_with", [status, message]) => self.add(status, Some(message)),
+                ("abort_if" | "abort_unless", [_, status]) => self.add(status, None),
+                _ => {}
+            }
+        }
+        syn::visit::visit_expr_call(self, call);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        if mac.path.segments.last().is_some_and(|last| last.ident == "abort")
+            && let Ok(args) = mac.parse_body_with(Punctuated::<syn::Expr, Token![,]>::parse_terminated)
+            && let Some(status) = args.first()
+        {
+            self.add(status, args.get(1));
+        }
+    }
+
+    // A function or impl inside the handler isn't the handler.
+    fn visit_item(&mut self, _: &'ast syn::Item) {}
+}
+
 /// Whether a type can be named in the probe, which rules out `impl Trait` and `Self`.
 fn nameable(ty: &Type) -> bool {
     let text = quote!(#ty).to_string();
@@ -122,6 +198,12 @@ pub fn expand(options: Options, function: ItemFn) -> syn::Result<TokenStream> {
     let forbidden = options
         .authorizes
         .then(|| quote!(context.error(403, "This action is unauthorized.");));
+    let mut aborts = Aborts::default();
+    syn::visit::Visit::visit_block(&mut aborts, &function.block);
+    let aborts = aborts.found.iter().map(|(status, message)| {
+        let message = option(message.clone());
+        quote!(::laravel_jsonapi::__private::aborts(context, #status, #message);)
+    });
 
     let arguments: Vec<TokenStream> = if generic {
         Vec::new()
@@ -172,6 +254,7 @@ pub fn expand(options: Options, function: ItemFn) -> syn::Result<TokenStream> {
             #(#query)*
             #forbidden
             #response
+            #(#aborts)*
         }
 
         ::laravel_jsonapi::__private::inventory::submit! {

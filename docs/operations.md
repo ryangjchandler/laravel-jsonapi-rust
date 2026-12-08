@@ -5,6 +5,7 @@
 - [Requests](#requests)
 - [Responses](#responses)
 - [Authentication and Authorization](#authentication-and-authorization)
+- [Errors](#errors)
 - [Summaries and Descriptions](#summaries-and-descriptions)
 - [Operation Options](#operation-options)
     - [Deprecating Operations](#deprecating-operations)
@@ -80,7 +81,30 @@ It documents a `403` response for every route that can refuse an authenticated u
 
 - a route behind the `RequireVerifiedEmail` middleware
 - a handler with a `Valid<T>` argument, where `T` has `#[validate(authorize(..))]`
-- a handler with `#[operation(authorizes)]`, for one that checks itself, such as with `abort_unless(.., 403)`
+- a handler whose body calls `abort_unless(.., 403)` or a similar [abort](#errors)
+- a handler with `#[operation(authorizes)]`, for one that checks in a function it calls
+
+## Errors
+
+The `#[operation]` attribute also reads the handler's body for errors it returns with Laravel Rust's abort helpers, and documents each status as an error response:
+
+```rust
+/// Publish a post
+#[operation]
+pub async fn publish(Authenticated(user): Authenticated<User>, post: Post) -> laravel::Result<PostResource> {
+    laravel::abort_unless(post.user_id == user.id, 403)?;
+
+    if post.published_at.is_some() {
+        laravel::abort!(409, "The post is already published.");
+    }
+
+    // ...
+}
+```
+
+This operation gets a `403` response described as "Forbidden" and a `409` response described as "The post is already published.", both with Laravel's `{"message": "..."}` error body. The attribute understands `abort!(status)`, `abort(status)`, `abort_with(status, message)`, `abort_if(condition, status)`, and `abort_unless(condition, status)`, including inside closures such as `.ok_or_else(|| laravel::abort(404))`.
+
+The status must be a number, such as `403`, or a `StatusCode` constant, such as `StatusCode::LOCKED`. A response keeps the message you pass when it's a plain string, and otherwise the status's reason. A status that's already documented, such as the `404` of a route-bound model, keeps its description.
 
 ## Summaries and Descriptions
 
@@ -132,6 +156,6 @@ The option may be repeated, and `#[serde(rename = "...")]` names a parameter.
 ## Limitations
 
 - A response type is read from the signature. A handler that returns `Response` or `impl IntoResponse` gets a generic `200`. Return a concrete type, or [describe your own response](extending.md#custom-extractors-and-responses).
-- Errors returned with `?` or `abort` aren't traced through the handler's body. Add their responses with [`transform_operations`](configuration.md#customizing-the-document).
+- Only the handler's own body is read for [errors](#errors). Errors from the functions it calls, errors returned with `?` from other error types, and aborts whose status is a variable aren't documented. Add their responses with [`transform_operations`](configuration.md#customizing-the-document), or `#[operation(authorizes)]` for a `403`.
 - Closures in route files have no path to register under, so they get only their path parameters and a generic response.
 - JSON:API request documents (`{"data": {"type", "attributes"}}`) aren't parsed yet. Request bodies are plain JSON, as Laravel's validation expects.

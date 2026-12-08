@@ -132,6 +132,15 @@ pub mod __private {
 
     use serde_json::{Map, Value};
 
+    /// Documents an error a handler's body returns with `abort`, described by its message or the
+    /// status's reason phrase, such as `Not Found`.
+    pub fn aborts(context: &mut crate::OperationContext<'_>, status: u16, message: Option<&str>) {
+        let reason = laravel::http::StatusCode::from_u16(status)
+            .ok()
+            .and_then(|status| status.canonical_reason());
+        context.error(status, message.or(reason).unwrap_or("Error"));
+    }
+
     /// Serializes an attribute, or `Null` when it can't be.
     pub fn to_value<T: serde::Serialize + ?Sized>(value: &T) -> Value {
         serde_json::to_value(value).unwrap_or(Value::Null)

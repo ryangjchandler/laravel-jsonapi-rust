@@ -425,6 +425,33 @@ mod access {
     pub async fn ancient() -> NoContent {
         NoContent
     }
+
+    /// Transfer a post to another author
+    #[operation]
+    pub async fn transfer(Bound(post): Bound<Post>) -> laravel::Result<NoContent> {
+        laravel::abort_unless(post.id == 1, 403)?;
+        laravel::abort_if(post.id == 2, laravel::http::StatusCode::LOCKED)?;
+        let _author = Some(post.id).filter(|id| *id > 3).ok_or_else(|| laravel::abort(422))?;
+        if post.id == 4 {
+            laravel::abort!(409, "The post is already being transferred.");
+        }
+        if post.id == 5 {
+            laravel::abort!(410, "Post {} was deleted.", post.id);
+        }
+        if post.id == 6 {
+            // Already documented by `Bound`, which keeps its own description.
+            laravel::abort!(404, "Gone fishing.");
+        }
+        let status = 418;
+        if post.id == 7 {
+            return Err(laravel::abort(status));
+        }
+        fn unrelated() -> laravel::Error {
+            laravel::abort(451)
+        }
+        let _ = unrelated;
+        Ok(NoContent)
+    }
 }
 
 #[allow(deprecated)]
@@ -443,6 +470,7 @@ fn app_with_access_rules() -> Application {
                     .middleware(laravel::auth::RequireVerifiedEmail);
                 route.get("/legacy", access::legacy);
                 route.get("/ancient", access::ancient);
+                route.post("/posts/{post}/transfer", access::transfer);
             });
         })
         .create()
@@ -478,6 +506,38 @@ async fn access_rules_and_deprecations_are_documented(app: Application) {
         doc["paths"]["/ancient"]["get"]["deprecated"], true,
         "`#[deprecated]` above `#[operation]`"
     );
+
+    // Errors the handler's body returns with `abort`, described by their message or reason.
+    let transfer = &doc["paths"]["/posts/{post}/transfer"]["post"]["responses"];
+    let description = |status: &str| transfer[status]["description"].as_str().map(str::to_owned);
+    assert_eq!(description("403").as_deref(), Some("Forbidden"));
+    assert_eq!(description("423").as_deref(), Some("Locked"), "`StatusCode::LOCKED`");
+    assert_eq!(
+        description("422").as_deref(),
+        Some("Unprocessable Entity"),
+        "inside a closure"
+    );
+    assert_eq!(
+        description("409").as_deref(),
+        Some("The post is already being transferred.")
+    );
+    assert_eq!(
+        description("410").as_deref(),
+        Some("Gone"),
+        "a formatted message isn't kept"
+    );
+    assert_ne!(
+        description("404").as_deref(),
+        Some("Gone fishing."),
+        "the existing 404 wins"
+    );
+    assert_eq!(
+        transfer["409"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/Error"
+    );
+    for ignored in ["418", "451"] {
+        assert!(transfer.get(ignored).is_none(), "{ignored}: {transfer}");
+    }
 
     // Operations without these stay as they were.
     for (path, method) in [("/posts/{post}/archive", "post"), ("/legacy", "get")] {
