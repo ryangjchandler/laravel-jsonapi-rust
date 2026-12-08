@@ -75,7 +75,6 @@ pub struct Api {
     operation_transformers: Vec<Arc<OperationTransformer>>,
     tags: Vec<Tag>,
     middleware: MiddlewareGroup,
-    format: Option<crate::Format>,
     without_wrapping: bool,
     /// The API paths of other documents nested under this one's, and every document's docs
     /// routes, which it leaves out.
@@ -100,7 +99,6 @@ impl std::fmt::Debug for Api {
             .field("ui", &self.ui)
             .field("canonical_url", &self.canonical_url)
             .field("exposure", &self.exposure)
-            .field("format", &self.format)
             .finish_non_exhaustive()
     }
 }
@@ -128,7 +126,6 @@ impl Api {
             operation_transformers: Vec::new(),
             tags: Vec::new(),
             middleware: MiddlewareGroup::new(),
-            format: None,
             without_wrapping: false,
             excluded: Vec::new(),
         }
@@ -265,15 +262,6 @@ impl Api {
     #[must_use]
     pub fn middleware(mut self, middleware: impl IntoMiddleware) -> Self {
         self.middleware = self.middleware.with(middleware);
-        self
-    }
-
-    /// Sets the [`Format`](crate::Format) every `JsonApi` response starts from, such as
-    /// `Format::php()`. It's applied when the provider registers, and responses can still
-    /// override it.
-    #[must_use]
-    pub fn format(mut self, format: crate::Format) -> Self {
-        self.format = Some(format);
         self
     }
 
@@ -512,15 +500,6 @@ impl ServiceProvider for Apis {
             }
         }
 
-        // The format is the application's, not a document's.
-        let mut formats = self.apis.iter().filter_map(|api| api.format);
-        if let Some(format) = formats.next() {
-            assert!(
-                formats.all(|other| other == format),
-                "API documents set different response formats; set `format` on one of them"
-            );
-            crate::format::set_default(format);
-        }
         if self.apis.iter().any(|api| api.without_wrapping) {
             crate::resource::without_wrapping();
         }

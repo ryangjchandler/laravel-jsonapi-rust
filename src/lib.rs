@@ -14,8 +14,6 @@
 mod api;
 mod command;
 pub mod describe;
-pub mod encoding;
-pub mod format;
 pub mod jsonapi;
 pub mod openapi;
 pub mod resource;
@@ -26,8 +24,6 @@ mod ui;
 
 pub use crate::api::{Api, Apis, Exposure, Ui, document, schema_of, ui};
 pub use crate::describe::{DescribeArgument, DescribeResponse, OperationContext};
-pub use crate::encoding::Encoding;
-pub use crate::format::Format;
 #[cfg(feature = "database")]
 pub use crate::jsonapi::{CursorPage, ModelRelation};
 pub use crate::jsonapi::{
@@ -116,8 +112,8 @@ pub mod prelude {
     pub use crate::CursorPage;
     pub use crate::openapi::SecurityScheme;
     pub use crate::{
-        Api, Apis, Encoding, Exposure, Format, JsonApi, JsonApiResource, JsonResource, Relationship, ResourceResponse,
-        ToSchema, Ui, When, operation,
+        Api, Apis, Exposure, JsonApi, JsonApiResource, JsonResource, Relationship, ResourceResponse, ToSchema, Ui,
+        When, operation,
     };
     /// The marker for `PostResource::make(Created(&post))`, which responds with 201.
     pub use laravel::http::Created;

@@ -151,17 +151,16 @@ mod posts {
         .meta("author", filters.author)
     }
 
-    /// Lists posts shaped like timacdonald/json-api's documents.
+    /// Lists posts, keeping their relationships under sparse fieldsets.
     #[operation]
-    pub async fn index_php() -> JsonApi<Vec<PostResource>> {
+    pub async fn index_sparse() -> JsonApi<Vec<PostResource>> {
         JsonApi::new(vec![resource(Post {
             id: 1,
             title: "Hello".into(),
         })])
-        .link("self", "/api/posts-php")
+        .link("self", "/api/posts-sparse")
         .meta("count", 1)
-        .sparse_fields_attributes_only()
-        .included_last()
+        .keep_relationships_in_sparse_fields()
     }
 
     #[operation]
@@ -218,13 +217,6 @@ mod posts {
     #[operation]
     pub async fn fixed(Bound(post): Bound<Post>) -> JsonApi<PostResource> {
         JsonApi::new(resource(post)).with_query(laravel_jsonapi::DocumentQuery::parse("fields[posts]=title"))
-    }
-
-    #[operation]
-    pub async fn php(Bound(post): Bound<Post>) -> JsonApi<PostResource> {
-        let mut post = resource(post);
-        post.title = "Barthélemy".into();
-        JsonApi::new(post).encoding(laravel_jsonapi::Encoding::Php)
     }
 
     /// A page the application paginates itself.
@@ -295,10 +287,6 @@ mod posts {
         JsonApi::new(Feed(vec![taylor(false)]))
     }
 
-    pub async fn users_php() -> JsonApi<Feed> {
-        JsonApi::new(Feed(vec![taylor(false)])).empty_links_as_array()
-    }
-
     /// An airport, whose attributes keep the reserved names a PHP API used.
     #[derive(JsonApiResource)]
     #[jsonapi(type = "airports")]
@@ -321,7 +309,6 @@ mod posts {
             id: 2434,
             manager: Relationship::loaded(taylor(false)),
         })
-        .id_before_type()
     }
 }
 
@@ -362,11 +349,9 @@ fn app() -> Application {
                 route.get("/undocumented/{thing}", posts::undocumented);
                 route.get("/posts/{post}/lenient", posts::lenient);
                 route.get("/posts/{post}/fixed", posts::fixed);
-                route.get("/posts/{post}/php", posts::php);
                 route.get("/users", posts::users);
-                route.get("/users/php", posts::users_php);
                 route.get("/airports/egll", posts::airport);
-                route.get("/posts-php", posts::index_php);
+                route.get("/posts-sparse", posts::index_sparse);
             });
             routing.web(|route| {
                 route.get("/", async || "home");
@@ -606,11 +591,9 @@ async fn the_document_describes_operations_from_their_types(app: Application) {
             "/undocumented/{thing}",
             "/posts/{post}/lenient",
             "/posts/{post}/fixed",
-            "/posts/{post}/php",
             "/users",
-            "/users/php",
             "/airports/egll",
-            "/posts-php",
+            "/posts-sparse",
         ]
     );
 
@@ -894,16 +877,6 @@ async fn a_handler_can_render_for_its_own_query(app: Application) {
 }
 
 #[laravel::test(app = app)]
-async fn responses_can_encode_like_php(app: Application) {
-    let response = app.get("/api/posts/3/php").await;
-    response.assert_ok();
-    let text = response.text();
-    assert!(text.contains(r#""title":"Barth\u00e9lemy""#), "{text}");
-    assert!(text.contains(r#""self":"\/api\/posts\/3""#), "{text}");
-    assert_eq!(response.json()["data"]["attributes"]["title"], "Barthélemy");
-}
-
-#[laravel::test(app = app)]
 async fn custom_documents_keep_empty_links_and_describe_themselves(app: Application) {
     let doc = app.get("/api/users").await.assert_ok().json();
     assert_eq!(doc["links"], json!({}));
@@ -950,21 +923,14 @@ async fn reserved_attribute_names_can_be_allowed(app: Application) {
         response.json(),
         json!({
             "data": {
-                "id": "EGLL",
                 "type": "airports",
+                "id": "EGLL",
                 "attributes": { "type": "large_airport", "id": 2434 },
                 "relationships": { "manager": { "data": { "type": "users", "id": "1" } } },
             },
-            "included": [{ "id": "1", "type": "users", "attributes": { "name": "Taylor" } }],
+            "included": [{ "type": "users", "id": "1", "attributes": { "name": "Taylor" } }],
         })
     );
-    // `id_before_type` writes `id` first in the primary and included resource objects.
-    let text = response.text();
-    assert!(
-        text.starts_with(r#"{"data":{"id":"EGLL","type":"airports","attributes":{"type":"large_airport","id":2434}"#),
-        "{text}"
-    );
-    assert!(text.contains(r#""included":[{"id":"1","type":"users""#), "{text}");
 
     let api = app.get("/docs/api.json").await.json();
     let airport = &api["components"]["schemas"]["AirportResource"]["properties"];
@@ -978,19 +944,13 @@ async fn reserved_attribute_names_can_be_allowed(app: Application) {
 }
 
 #[laravel::test(app = app)]
-async fn kept_empty_links_can_render_as_an_array(app: Application) {
-    let doc = app.get("/api/users/php").await.assert_ok().json();
-    assert_eq!(doc["links"], json!([]));
-}
-
-#[laravel::test(app = app)]
-async fn sparse_fields_can_leave_relationships_and_included_can_come_last(app: Application) {
+async fn sparse_fields_can_keep_relationships(app: Application) {
     let response = app
-        .get("/api/posts-php?fields[posts]=title&fields[users]=name&include=author")
+        .get("/api/posts-sparse?fields[posts]=title&fields[users]=name&include=author")
         .await;
     response.assert_ok();
-    // `author` and `comments` stay although `fields[posts]` lists only `title`, the author is
-    // still included, and `included` comes after `links` and `meta`.
+    // `author` and `comments` stay although `fields[posts]` lists only `title`, and the author is
+    // still included.
     assert_eq!(
         response.text(),
         json!({
@@ -1004,9 +964,9 @@ async fn sparse_fields_can_leave_relationships_and_included_can_come_last(app: A
                 },
                 "links": { "self": "/api/posts/1" },
             }],
-            "links": { "self": "/api/posts-php" },
-            "meta": { "count": 1 },
             "included": [{ "type": "users", "id": "1", "attributes": { "name": "Taylor" } }],
+            "links": { "self": "/api/posts-sparse" },
+            "meta": { "count": 1 },
         })
         .to_string()
     );

@@ -13,8 +13,6 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::describe::{DescribeResponse, OperationContext};
-use crate::encoding::Encoding;
-use crate::format::Format;
 use crate::openapi::{Parameter, ParameterLocation, Response, Schema};
 use crate::schema::{SchemaGenerator, ToSchema};
 
@@ -526,17 +524,11 @@ impl std::fmt::Display for InvalidInclude {
 impl std::error::Error for InvalidInclude {}
 
 /// Renders a resource object, keeping only the fields the request asked for.
-fn render(resource: &dyn Resource, query: &DocumentQuery, format: Format) -> Value {
+fn render(resource: &dyn Resource, query: &DocumentQuery, keep_relationships: bool) -> Value {
     let kind = resource.resource_type();
     let mut object = Map::new();
-    let id = Value::String(resource.resource_id());
-    if format.id_before_type {
-        object.insert("id".to_owned(), id);
-        object.insert("type".to_owned(), Value::String(kind.to_owned()));
-    } else {
-        object.insert("type".to_owned(), Value::String(kind.to_owned()));
-        object.insert("id".to_owned(), id);
-    }
+    object.insert("type".to_owned(), Value::String(kind.to_owned()));
+    object.insert("id".to_owned(), Value::String(resource.resource_id()));
 
     let attributes: Map<String, Value> = resource
         .resource_attributes()
@@ -550,7 +542,7 @@ fn render(resource: &dyn Resource, query: &DocumentQuery, format: Format) -> Val
     let relationships: Map<String, Value> = resource
         .resource_relationships()
         .into_iter()
-        .filter(|(name, _)| format.sparse_fields_attributes_only || query.wants(kind, name))
+        .filter(|(name, _)| keep_relationships || query.wants(kind, name))
         .filter_map(|(name, related)| Some((name.to_owned(), json!({ "data": related.linkage()? }))))
         .collect();
     if !relationships.is_empty() {
@@ -571,7 +563,7 @@ fn gather(
     prefix: &str,
     query: &DocumentQuery,
     included: &mut IndexMap<(String, String), Value>,
-    format: Format,
+    keep_relationships: bool,
 ) {
     for (name, related) in resource.resource_relationships() {
         let path = if prefix.is_empty() {
@@ -586,9 +578,9 @@ fn gather(
         for child in related.resources() {
             let key = (child.resource_type().to_owned(), child.resource_id());
             if !included.contains_key(&key) {
-                included.insert(key, render(child, query, format));
+                included.insert(key, render(child, query, keep_relationships));
             }
-            gather(child, &path, query, included, format);
+            gather(child, &path, query, included, keep_relationships);
         }
     }
 }
@@ -1119,7 +1111,7 @@ pub struct JsonApi<D> {
     links: Map<String, Value>,
     query: Option<DocumentQuery>,
     unknown_includes: UnknownIncludes,
-    format: Format,
+    keep_relationships: bool,
 }
 
 impl<D> JsonApi<D> {
@@ -1132,7 +1124,7 @@ impl<D> JsonApi<D> {
             links: Map::new(),
             query: None,
             unknown_includes: UnknownIncludes::Reject,
-            format: crate::format::default(),
+            keep_relationships: false,
         }
     }
 }
@@ -1169,43 +1161,11 @@ impl<D> JsonApi<D> {
         self
     }
 
-    /// Shapes and encodes this response with `format` instead of the
-    /// [default](crate::format::set_default).
-    pub fn format(mut self, format: Format) -> Self {
-        self.format = format;
-        self
-    }
-
-    /// Encodes this response's JSON with `encoding` instead of the default's.
-    pub fn encoding(mut self, encoding: Encoding) -> Self {
-        self.format = self.format.encoding(encoding);
-        self
-    }
-
-    /// Writes each resource object's `id` before its `type`. See
-    /// [`Format::id_before_type`].
-    pub fn id_before_type(mut self) -> Self {
-        self.format = self.format.id_before_type(true);
-        self
-    }
-
-    /// Applies `fields[type]` to attributes only. See
-    /// [`Format::sparse_fields_attributes_only`].
-    pub fn sparse_fields_attributes_only(mut self) -> Self {
-        self.format = self.format.sparse_fields_attributes_only(true);
-        self
-    }
-
-    /// Writes `included` after `links` and `meta`. See [`Format::included_last`].
-    pub fn included_last(mut self) -> Self {
-        self.format = self.format.included_last(true);
-        self
-    }
-
-    /// Writes empty `links` that the document keeps as `[]`. See
-    /// [`Format::empty_links_as_array`].
-    pub fn empty_links_as_array(mut self) -> Self {
-        self.format = self.format.empty_links_as_array(true);
+    /// Applies `fields[type]` to attributes only, so every relationship stays in the resource
+    /// object, as some APIs ported from Laravel PHP expect. Without it, as the JSON:API
+    /// specification says, `fields[type]` also leaves out the relationships it doesn't list.
+    pub fn keep_relationships_in_sparse_fields(mut self) -> Self {
+        self.keep_relationships = true;
         self
     }
 
@@ -1250,14 +1210,14 @@ impl<D: Document> JsonApi<D> {
         let primary = match self.data.primary() {
             Primary::One(resource) => {
                 if let Some(resource) = resource {
-                    gather(resource, "", query, &mut included, self.format);
+                    gather(resource, "", query, &mut included, self.keep_relationships);
                     included.shift_remove(&(resource.resource_type().to_owned(), resource.resource_id()));
                 }
-                resource.map_or(Value::Null, |resource| render(resource, query, self.format))
+                resource.map_or(Value::Null, |resource| render(resource, query, self.keep_relationships))
             }
             Primary::Many(resources) => {
                 for resource in &resources {
-                    gather(*resource, "", query, &mut included, self.format);
+                    gather(*resource, "", query, &mut included, self.keep_relationships);
                 }
                 for resource in &resources {
                     included.shift_remove(&(resource.resource_type().to_owned(), resource.resource_id()));
@@ -1265,39 +1225,24 @@ impl<D: Document> JsonApi<D> {
                 Value::Array(
                     resources
                         .into_iter()
-                        .map(|resource| render(resource, query, self.format))
+                        .map(|resource| render(resource, query, self.keep_relationships))
                         .collect(),
                 )
             }
         };
         document.insert("data".to_owned(), primary);
-        let included = (!included.is_empty()).then(|| Value::Array(included.into_values().collect()));
-        if !self.format.included_last
-            && let Some(included) = &included
-        {
-            document.insert("included".to_owned(), included.clone());
+        if !included.is_empty() {
+            document.insert("included".to_owned(), Value::Array(included.into_values().collect()));
         }
 
         let mut meta = self.meta.clone();
         let mut links = self.links.clone();
         self.data.top_level(&mut meta, &mut links);
-        if !links.is_empty() {
+        if !links.is_empty() || self.data.keep_empty_links() {
             document.insert("links".to_owned(), Value::Object(links));
-        } else if self.data.keep_empty_links() {
-            let empty = if self.format.empty_links_as_array {
-                Value::Array(Vec::new())
-            } else {
-                Value::Object(links)
-            };
-            document.insert("links".to_owned(), empty);
         }
         if !meta.is_empty() || self.data.keep_empty_meta() {
             document.insert("meta".to_owned(), Value::Object(meta));
-        }
-        if self.format.included_last
-            && let Some(included) = included
-        {
-            document.insert("included".to_owned(), included);
         }
         Ok(Value::Object(document))
     }
@@ -1312,23 +1257,22 @@ fn request_query() -> String {
         .unwrap_or_default()
 }
 
-fn json_api_response(status: u16, body: &Value, encoding: Encoding) -> laravel::http::Response {
+fn json_api_response(status: u16, body: &Value) -> laravel::http::Response {
     use laravel::http::IntoResponse as _;
 
     let status = laravel::http::StatusCode::from_u16(status).unwrap_or(laravel::http::StatusCode::OK);
-    let body = crate::encoding::to_vec(body, encoding);
+    let body = serde_json::to_vec(body).unwrap_or_default();
     (status, [(laravel::http::header::CONTENT_TYPE, MEDIA_TYPE)], body).into_response()
 }
 
 impl<D: Document> laravel::http::IntoResponse for JsonApi<D> {
     fn into_response(self) -> laravel::http::Response {
-        let encoding = self.format.encoding;
         let query = match &self.query {
             Some(query) => self.render(query),
             None => self.render(&DocumentQuery::parse(&request_query())),
         };
         match query {
-            Ok(document) => json_api_response(D::STATUS, &document, encoding),
+            Ok(document) => json_api_response(D::STATUS, &document),
             Err(error) => json_api_response(
                 400,
                 &json!({
@@ -1339,7 +1283,6 @@ impl<D: Document> laravel::http::IntoResponse for JsonApi<D> {
                         "source": { "parameter": "include" },
                     }],
                 }),
-                encoding,
             ),
         }
     }

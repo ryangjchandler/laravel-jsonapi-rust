@@ -149,7 +149,7 @@ Api::new().transform(|document| {
 })
 ```
 
-The provider also sets the response [format](resources.md#response-format) with `format`, and turns off [wrapping](api-resources.md#data-wrapping) for plain resources with `without_wrapping`. Both apply to the whole application.
+The provider also turns off [wrapping](api-resources.md#data-wrapping) for plain resources with `without_wrapping`, which applies to the whole application.
 
 ## Multiple API Documents
 
@@ -175,9 +175,6 @@ Each document has its own options, routes, and documentation UI:
 Running `api:export` without the `--api` option writes the first document. You may change a document's paths with `ui_path` and `json_path`.
 
 A document leaves out the routes of another document whose API path is nested under its own. In the example above, the routes under `/api/admin` are only in the admin document, even though they're also under `/api`. A document with a `routes` filter documents exactly the routes its filter accepts.
-
-> [!WARNING]
-> The response `format` applies to the whole application, so set it on one document only.
 
 ## Generating the Document in Rust
 

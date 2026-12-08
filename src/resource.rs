@@ -9,7 +9,6 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::describe::{DescribeResponse, OperationContext};
-use crate::encoding::Encoding;
 use crate::openapi::{Parameter, ParameterLocation, Response, Schema};
 use crate::schema::{SchemaGenerator, ToSchema};
 
@@ -319,7 +318,6 @@ impl<R: JsonResource> ResourceData for crate::CursorPage<R> {
 pub struct ResourceResponse<D> {
     data: D,
     additional: Map<String, Value>,
-    encoding: Option<Encoding>,
 }
 
 impl<D> ResourceResponse<D> {
@@ -328,7 +326,6 @@ impl<D> ResourceResponse<D> {
         Self {
             data,
             additional: Map::new(),
-            encoding: None,
         }
     }
 }
@@ -339,14 +336,6 @@ impl<D> ResourceResponse<D> {
     #[must_use]
     pub fn additional(mut self, key: impl Into<String>, value: impl Serialize) -> Self {
         self.additional.insert(key.into(), crate::__private::to_value(&value));
-        self
-    }
-
-    /// How the JSON is written. Defaults to the encoding of the [`Format`](crate::Format) that
-    /// [`Api::format`](crate::Api::format) sets.
-    #[must_use]
-    pub const fn encoding(mut self, encoding: Encoding) -> Self {
-        self.encoding = Some(encoding);
         self
     }
 
@@ -387,8 +376,7 @@ impl<D: ResourceData> ResourceResponse<D> {
 impl<D: ResourceData> laravel::http::IntoResponse for ResourceResponse<D> {
     fn into_response(self) -> laravel::http::Response {
         let status = laravel::http::StatusCode::from_u16(D::STATUS).unwrap_or(laravel::http::StatusCode::OK);
-        let encoding = self.encoding.unwrap_or_else(|| crate::format::default().encoding);
-        let body = crate::encoding::to_vec(&self.body(), encoding);
+        let body = serde_json::to_vec(&self.body()).unwrap_or_default();
         (
             status,
             [(laravel::http::header::CONTENT_TYPE, "application/json")],

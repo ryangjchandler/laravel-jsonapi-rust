@@ -9,7 +9,6 @@
     - [Adding Top-Level Keys](#adding-top-level-keys)
 - [Pagination](#pagination)
 - [Data Wrapping](#data-wrapping)
-- [Encoding](#encoding)
 
 ## Introduction
 
@@ -181,11 +180,3 @@ A resource's own setting wins over the application's.
 
 > [!NOTE]
 > As in Laravel, a response that has more than its data is always wrapped, in `data` when the resource has no key of its own. This includes paginated responses, which need `links` and `meta`, and responses with `additional` keys. The OpenAPI document follows the same rules, except for `additional`, which it can't see.
-
-## Encoding
-
-Responses are encoded as the [format](resources.md#response-format) set with `Api::format` says, so `Format::php()` writes JSON as PHP's `json_encode` does. To change one response's encoding, call `encoding`:
-
-```rust
-Ok(PostResource::collection(posts).encoding(Encoding::Php))
-```
