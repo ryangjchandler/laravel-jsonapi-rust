@@ -90,20 +90,25 @@ async fn writing_needs_a_token_and_valid_input(app: Application) -> laravel::Res
     seed().await?;
 
     app.post("/api/posts")
-        .json(json!({ "title": "Nope" }))
+        .json(json!({ "data": { "type": "posts", "attributes": { "title": "Nope" } } }))
         .await
         .assert_status(401);
 
     app.post("/api/posts")
         .header("authorization", "Bearer taylor-token")
-        .json(json!({ "title": "" , "status": "draft" }))
+        .json(json!({ "data": { "type": "posts", "attributes": { "title": "", "status": "draft" } } }))
         .await
         .assert_status(422);
 
     let response = app
         .post("/api/posts")
         .header("authorization", "Bearer taylor-token")
-        .json(json!({ "title": "Second", "body": "Again.", "status": "draft" }))
+        .json(json!({
+            "data": {
+                "type": "posts",
+                "attributes": { "title": "Second", "body": "Again.", "status": "draft" },
+            },
+        }))
         .await;
     response.assert_status(201);
     let doc = response.json();

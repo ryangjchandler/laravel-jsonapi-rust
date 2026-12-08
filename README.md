@@ -21,7 +21,7 @@ This handler is documented with the `StorePost` request body, a `201` JSON:API d
 
 ## Features
 
-- **JSON:API resources** with relationships, conditional attributes, pagination, `include`, and sparse fieldsets.
+- **JSON:API resources** with relationships, conditional attributes, pagination, `include`, sparse fieldsets, and validated request documents.
 - **Schemas from types** with `#[derive(ToSchema)]`, which reads `serde` attributes, validation rules, and doc comments.
 - **Operations from signatures**: request bodies, query and path parameters, responses, and error responses.
 - **A built-in docs UI** at `/docs/api`, the document at `/docs/api.json`, and an `api:export` command.

@@ -1277,7 +1277,7 @@ fn request_query() -> String {
         .unwrap_or_default()
 }
 
-fn json_api_response(status: u16, body: &Value) -> laravel::http::Response {
+pub(crate) fn json_api_response(status: u16, body: &Value) -> laravel::http::Response {
     use laravel::http::IntoResponse as _;
 
     let status = laravel::http::StatusCode::from_u16(status).unwrap_or(laravel::http::StatusCode::OK);

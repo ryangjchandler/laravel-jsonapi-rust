@@ -16,6 +16,7 @@ mod command;
 pub mod describe;
 pub mod jsonapi;
 pub mod openapi;
+pub mod request;
 pub mod resource;
 #[doc(hidden)]
 pub mod rules;
@@ -30,6 +31,7 @@ pub use crate::jsonapi::{
     Document, DocumentKind, DocumentQuery, IntoResource, IntoResources, InvalidInclude, JsonApi, JsonApiResource,
     Primary, Related, Relationship, RelationshipData, Resource, TopLevelSchema, UnknownIncludes, When, when, when_some,
 };
+pub use crate::request::JsonApiRequest;
 pub use crate::resource::{JsonResource, ResourceData, ResourceResponse};
 pub use crate::schema::{SchemaGenerator, ToSchema};
 
@@ -112,8 +114,8 @@ pub mod prelude {
     pub use crate::CursorPage;
     pub use crate::openapi::SecurityScheme;
     pub use crate::{
-        Api, Apis, Exposure, JsonApi, JsonApiResource, JsonResource, Relationship, ResourceResponse, ToSchema, Ui,
-        When, operation, when, when_some,
+        Api, Apis, Exposure, JsonApi, JsonApiRequest, JsonApiResource, JsonResource, Relationship, ResourceResponse,
+        ToSchema, Ui, When, operation, when, when_some,
     };
     /// The marker for `PostResource::make(Created(&post))`, which responds with 201.
     pub use laravel::http::Created;

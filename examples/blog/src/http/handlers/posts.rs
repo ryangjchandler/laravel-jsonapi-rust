@@ -82,8 +82,9 @@ pub struct StorePost {
 #[operation]
 pub async fn store(
     Authenticated(user): Authenticated<User>,
-    Valid(input): Valid<StorePost>,
+    request: JsonApiRequest<PostResource, StorePost>,
 ) -> laravel::Result<JsonApi<Created<PostResource>>> {
+    let input = request.into_inner();
     let published_at = (input.status == Status::Published).then(laravel::now);
     let mut post = create!(Post {
         user: &user,
@@ -114,9 +115,10 @@ pub struct UpdatePost {
 pub async fn update(
     Authenticated(user): Authenticated<User>,
     mut post: Post,
-    Valid(input): Valid<UpdatePost>,
+    request: JsonApiRequest<PostResource, UpdatePost>,
 ) -> laravel::Result<PostResource> {
     laravel::abort_unless(post.user_id == user.id, 403)?;
+    let input = request.into_inner();
     update!(post { ..input }).await?;
 
     Ok(PostResource::make(&post))

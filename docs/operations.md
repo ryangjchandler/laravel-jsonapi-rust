@@ -47,6 +47,7 @@ Each argument adds what it reads from the request:
 | Argument | Documents |
 | --- | --- |
 | `Valid<T>`, `ValidRequest<T>`, `Json<T>` | A JSON request body from `T`, and a `422` response |
+| `JsonApiRequest<R, T>` | A JSON:API request document of `R`'s type with `T` as its attributes, and `400`, `409`, and `422` error documents |
 | `Query<T>` | Query parameters from `T`'s fields, and a `422` response |
 | `Params<T>` | Path parameter schemas from `T`'s fields |
 | A `#[model]` or `RouteModel` argument, `Bound<T>` | The path parameter's key type, and a `404` response |
@@ -75,12 +76,12 @@ The crate documents a `401` response and your [security scheme](configuration.md
 
 - a route behind the `Authenticate` middleware
 - a handler with an `Authenticated<User>` argument
-- a handler with a `Valid<T>` argument, where `T` has `#[validate(authenticated)]`
+- a handler with a `Valid<T>` or `JsonApiRequest<R, T>` argument, where `T` has `#[validate(authenticated)]`
 
 It documents a `403` response for every route that can refuse an authenticated user:
 
 - a route behind the `RequireVerifiedEmail` middleware
-- a handler with a `Valid<T>` argument, where `T` has `#[validate(authorize(..))]`
+- a handler with a `Valid<T>` or `JsonApiRequest<R, T>` argument, where `T` has `#[validate(authorize(..))]`
 - a handler whose body calls `abort_unless(.., 403)` or a similar [abort](#errors)
 - a handler with `#[operation(authorizes)]`, for one that checks in a function it calls
 
@@ -158,4 +159,4 @@ The option may be repeated, and `#[serde(rename = "...")]` names a parameter.
 - A response type is read from the signature. A handler that returns `Response` or `impl IntoResponse` gets a generic `200`. Return a concrete type, or [describe your own response](extending.md#custom-extractors-and-responses).
 - Only the handler's own body is read for [errors](#errors). Errors from the functions it calls, errors returned with `?` from other error types, and aborts whose status is a variable aren't documented. Add their responses with [`transform_operations`](configuration.md#customizing-the-document), or `#[operation(authorizes)]` for a `403`.
 - Closures in route files have no path to register under, so they get only their path parameters and a generic response.
-- JSON:API request documents (`{"data": {"type", "attributes"}}`) aren't parsed yet. Request bodies are plain JSON, as Laravel's validation expects.
+- [JSON:API request documents](resources.md#request-documents) read only `data.type`, `data.id`, and `data.attributes`, not `data.relationships`.

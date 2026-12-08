@@ -13,6 +13,7 @@
     - [Top-Level Meta and Links](#top-level-meta-and-links)
 - [Pagination](#pagination)
 - [Includes and Sparse Fieldsets](#includes-and-sparse-fieldsets)
+- [Request Documents](#request-documents)
 
 ## Introduction
 
@@ -261,3 +262,47 @@ Ok(PostResource::collection(posts).keep_relationships_in_sparse_fields())
 ```
 
 To render the document for a query other than the request's, such as one the handler parsed itself, pass it with `with_query`.
+
+## Request Documents
+
+JSON:API clients send a document when they create or update a resource, with the attributes inside `data`:
+
+```json
+{
+  "data": {
+    "type": "posts",
+    "attributes": { "title": "Hello, world", "body": "..." }
+  }
+}
+```
+
+To read one, take a `JsonApiRequest` argument instead of `Valid`. Its first type is the resource, and its second is the input the attributes are validated as:
+
+```rust
+/// Create a post
+#[operation]
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    request: JsonApiRequest<PostResource, StorePost>,
+) -> laravel::Result<JsonApi<Created<PostResource>>> {
+    let input = request.into_inner();
+    let post = create!(Post { user: &user, ..input }).await?;
+
+    Ok(PostResource::make(Created(&post)))
+}
+```
+
+The attributes are validated exactly as `Valid<StorePost>` validates a plain JSON body, with the input's `authorize` check and `#[validate(..)]` rules. Only `data.attributes` is read, so a key elsewhere in the document or in the query string can't stand in for an attribute. A `JsonApiRequest` dereferences to the input, and its `id` field holds the `data.id` the client sent, if any.
+
+When the request is invalid, the response is a JSON:API error document:
+
+| Problem | Status | Pointer |
+| --- | --- | --- |
+| No `data` object, no `type`, or an `id` that isn't a string | `400` | `/data`, `/data/type`, or `/data/id` |
+| A `type` other than the resource's | `409` | `/data/type` |
+| An attribute that fails validation | `422` | The attribute, such as `/data/attributes/title` |
+
+The OpenAPI document describes the request body as a JSON:API document of the resource's type, with the input's schema as its attributes, and lists each of these error responses.
+
+> [!NOTE]
+> Relationships in request documents, such as `data.relationships.author`, aren't read yet.
