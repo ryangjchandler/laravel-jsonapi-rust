@@ -68,6 +68,14 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         quote!(::core::option::Option::Some(::std::borrow::Cow::Borrowed(#name)))
     };
 
+    let relationships = match &input.data {
+        Data::Struct(data) if !container.transparent => match &data.fields {
+            Fields::Named(fields) => relationships(fields.named.iter(), container.rename_all.as_deref())?,
+            _ => None,
+        },
+        _ => None,
+    };
+
     let describe_input = input_access(&input.attrs).map(|access| {
         quote! {
             fn __describe_input(context: &mut ::laravel_jsonapi::OperationContext<'_>) {
@@ -80,6 +88,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         #[automatically_derived]
         impl #impl_generics ::laravel_jsonapi::ToSchema for #ident #ty_generics #where_clause {
             #describe_input
+            #relationships
 
             fn schema_name() -> ::core::option::Option<::std::borrow::Cow<'static, str>> {
                 #name
@@ -113,6 +122,74 @@ fn input_access(attrs: &[syn::Attribute]) -> Option<TokenStream> {
         }
     }
     code
+}
+
+/// `__relationships` for the fields marked `#[jsonapi(relationship = PostResource)]`, which a
+/// `JsonApiRequest` reads from `data.relationships` even when its resource has no relationship
+/// of that name. A `Vec` field holds many IDs.
+fn relationships<'a>(
+    fields: impl Iterator<Item = &'a syn::Field>,
+    rename_all: Option<&str>,
+) -> syn::Result<Option<TokenStream>> {
+    let mut entries = Vec::new();
+    for field in fields {
+        let mut kind = None;
+        for attr in field.attrs.iter().filter(|attr| attr.path().is_ident("jsonapi")) {
+            attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("relationship") {
+                    kind = Some(meta.value()?.parse::<syn::Type>()?);
+                    Ok(())
+                } else {
+                    Err(meta
+                        .error("unknown `jsonapi` option on an input field: expected `relationship = SomeResource`"))
+                }
+            })?;
+        }
+        let Some(kind) = kind else { continue };
+        let serde = SerdeField::parse(&field.attrs);
+        let rust_name = field
+            .ident
+            .as_ref()
+            .expect("named field")
+            .to_string()
+            .trim_start_matches("r#")
+            .to_owned();
+        let name = serde.rename.unwrap_or_else(|| rename(&rust_name, rename_all, false));
+        let many = holds_vec(&field.ty);
+        entries.push(quote! {
+            ::laravel_jsonapi::__private::InputRelationship {
+                name: #name,
+                kind: <#kind as ::laravel_jsonapi::JsonApiResource>::TYPE,
+                many: #many,
+            }
+        });
+    }
+    Ok((!entries.is_empty()).then(|| {
+        quote! {
+            fn __relationships() -> &'static [::laravel_jsonapi::__private::InputRelationship] {
+                const RELATIONSHIPS: &[::laravel_jsonapi::__private::InputRelationship] = &[#(#entries),*];
+                RELATIONSHIPS
+            }
+        }
+    }))
+}
+
+/// Whether the type is a `Vec`, or an `Option` or `Sometimes` of one.
+fn holds_vec(ty: &syn::Type) -> bool {
+    let syn::Type::Path(path) = ty else { return false };
+    let Some(last) = path.path.segments.last() else {
+        return false;
+    };
+    if last.ident == "Vec" {
+        return true;
+    }
+    if (last.ident == "Option" || last.ident == "Sometimes")
+        && let syn::PathArguments::AngleBracketed(args) = &last.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = args.args.first()
+    {
+        return holds_vec(inner);
+    }
+    false
 }
 
 /// Adds `T: ToSchema` for each type parameter.

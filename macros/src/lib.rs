@@ -11,7 +11,7 @@ mod to_schema;
 use proc_macro::TokenStream;
 use syn::{DeriveInput, ItemFn, parse_macro_input};
 
-#[proc_macro_derive(ToSchema, attributes(schema, serde, validate))]
+#[proc_macro_derive(ToSchema, attributes(jsonapi, schema, serde, validate))]
 pub fn derive_to_schema(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     to_schema::expand(input)

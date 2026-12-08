@@ -159,4 +159,3 @@ The option may be repeated, and `#[serde(rename = "...")]` names a parameter.
 - A response type is read from the signature. A handler that returns `Response` or `impl IntoResponse` gets a generic `200`. Return a concrete type, or [describe your own response](extending.md#custom-extractors-and-responses).
 - Only the handler's own body is read for [errors](#errors). Errors from the functions it calls, errors returned with `?` from other error types, and aborts whose status is a variable aren't documented. Add their responses with [`transform_operations`](configuration.md#customizing-the-document), or `#[operation(authorizes)]` for a `403`.
 - Closures in route files have no path to register under, so they get only their path parameters and a generic response.
-- [JSON:API request documents](resources.md#request-documents) read only `data.type`, `data.id`, and `data.attributes`, not `data.relationships`.

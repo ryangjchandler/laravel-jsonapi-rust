@@ -67,6 +67,14 @@ pub trait JsonApiResource: Resource + Sized {
     /// The attribute names, for documenting sparse fieldsets.
     fn field_names() -> Vec<&'static str>;
 
+    /// The resource's relationships, which a [`JsonApiRequest`](crate::JsonApiRequest) of this
+    /// resource reads from `data.relationships` into the input fields of the same names. The
+    /// derive implements it.
+    #[doc(hidden)]
+    fn __relationships() -> &'static [crate::request::InputRelationship] {
+        &[]
+    }
+
     /// The reference to the resource object's component, defining it on first use.
     fn reference(generator: &mut SchemaGenerator) -> Schema {
         if !generator.has(Self::schema_name()) {
@@ -91,6 +99,9 @@ pub trait Related: Send + Sync {
 pub trait RelationshipData: Send + Sync {
     /// The type of the related resources.
     type Resource: JsonApiResource;
+
+    /// Whether the relationship is to-many.
+    const MANY: bool;
 
     /// The resource identifier object, or list of them.
     fn linkage(&self) -> Value;
@@ -134,6 +145,7 @@ fn collect<R: JsonApiResource>(generator: &mut SchemaGenerator, seen: &mut Vec<&
 
 impl<R: JsonApiResource> RelationshipData for R {
     type Resource = R;
+    const MANY: bool = false;
 
     fn linkage(&self) -> Value {
         identifier(self)
@@ -154,6 +166,7 @@ impl<R: JsonApiResource> RelationshipData for R {
 
 impl<R: JsonApiResource> RelationshipData for Option<R> {
     type Resource = R;
+    const MANY: bool = false;
 
     fn linkage(&self) -> Value {
         self.as_ref().map_or(Value::Null, |resource| identifier(resource))
@@ -174,6 +187,7 @@ impl<R: JsonApiResource> RelationshipData for Option<R> {
 
 impl<R: JsonApiResource> RelationshipData for Vec<R> {
     type Resource = R;
+    const MANY: bool = true;
 
     fn linkage(&self) -> Value {
         Value::Array(self.iter().map(|resource| identifier(resource)).collect())
@@ -377,12 +391,18 @@ impl<T: RelationshipData> Related for Relationship<T> {
 /// A relationship field's static description. The derive uses it.
 #[doc(hidden)]
 pub trait RelationshipField {
+    /// The related resources' type.
+    const KIND: &'static str;
+    /// Whether the relationship is to-many.
+    const MANY: bool;
     fn relationship_schema(generator: &mut SchemaGenerator) -> Schema;
     fn include_paths(depth: usize) -> Vec<String>;
     fn collect_related(generator: &mut SchemaGenerator, seen: &mut Vec<&'static str>, out: &mut Vec<Schema>);
 }
 
 impl<T: RelationshipData> RelationshipField for Relationship<T> {
+    const KIND: &'static str = <T::Resource as JsonApiResource>::TYPE;
+    const MANY: bool = T::MANY;
     fn relationship_schema(generator: &mut SchemaGenerator) -> Schema {
         Schema::object().property("data", T::data_schema(generator), true)
     }

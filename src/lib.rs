@@ -126,6 +126,7 @@ pub mod __private {
     pub use crate::describe::OperationEntry;
     pub use crate::describe::probe;
     pub use crate::jsonapi::{CreatedResponse, RelationshipField};
+    pub use crate::request::InputRelationship;
     pub use crate::rules;
     pub use inventory;
     pub use laravel::http::{IntoResponse, Response};

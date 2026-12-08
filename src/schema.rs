@@ -53,6 +53,14 @@ pub trait ToSchema {
     fn __describe_input(context: &mut crate::OperationContext<'_>) {
         let _ = context;
     }
+
+    /// The fields that a [`JsonApiRequest`](crate::JsonApiRequest) reads from
+    /// `data.relationships` whatever its resource, from `#[jsonapi(relationship = SomeResource)]`.
+    /// The derive implements it.
+    #[doc(hidden)]
+    fn __relationships() -> &'static [crate::request::InputRelationship] {
+        &[]
+    }
 }
 
 /// Builds schemas and collects the named ones as components.

@@ -206,6 +206,17 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             quote!(<#ty as ::laravel_jsonapi::__private::RelationshipField>::collect_related(generator, seen, out);)
         })
         .collect();
+    let input_relationships: Vec<TokenStream> = relationships
+        .iter()
+        .map(|(field, name)| {
+            let ty = &field.ty;
+            quote!(::laravel_jsonapi::__private::InputRelationship {
+                name: #name,
+                kind: <#ty as ::laravel_jsonapi::__private::RelationshipField>::KIND,
+                many: <#ty as ::laravel_jsonapi::__private::RelationshipField>::MANY,
+            })
+        })
+        .collect();
     let field_names: Vec<&String> = attributes.iter().chain(&relationships).map(|(_, name)| name).collect();
 
     let links = container.links.as_ref().map(|path| {
@@ -356,6 +367,11 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
 
             fn field_names() -> ::std::vec::Vec<&'static str> {
                 ::std::vec![#(#field_names),*]
+            }
+
+            fn __relationships() -> &'static [::laravel_jsonapi::__private::InputRelationship] {
+                const RELATIONSHIPS: &[::laravel_jsonapi::__private::InputRelationship] = &[#(#input_relationships),*];
+                RELATIONSHIPS
             }
         }
     })
