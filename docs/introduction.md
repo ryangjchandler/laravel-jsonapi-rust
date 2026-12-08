@@ -34,15 +34,15 @@ impl From<&Post> for PostResource {
 
 ## A handler
 
-Return the resource wrapped in `JsonApi`, and add `#[operation]` so the handler is documented:
+Return the resource, and add `#[operation]` so the handler is documented:
 
 ```rust
 /// Show a post
 #[operation]
-pub async fn show(mut post: Post) -> laravel::Result<JsonApi<PostResource>> {
+pub async fn show(mut post: Post) -> laravel::Result<PostResource> {
     post.load(Post::user).await?;
 
-    Ok(JsonApi::new(PostResource::from(&post)))
+    Ok(PostResource::from(&post))
 }
 ```
 

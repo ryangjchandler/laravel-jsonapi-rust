@@ -93,7 +93,15 @@ For data that doesn't come from a relation, `Relationship::when_loaded(option)` 
 
 ## Responses
 
-Return a `JsonApi<D>`. `D` may be:
+A resource is a response on its own, a JSON:API document with the resource as its primary data:
+
+```rust
+pub async fn show(post: Post) -> PostResource {
+    PostResource::from(&post)
+}
+```
+
+For anything more, return a `JsonApi<D>`. `D` may be:
 
 - a resource
 - an `Option` of a resource (`data: null` when `None`)
@@ -114,7 +122,7 @@ pub async fn store(/* ... */) -> laravel::Result<JsonApi<PostResource, 201>> {
 }
 ```
 
-Add top-level members with `.meta("key", value)` and `.link("self", url)`. Responses use `Content-Type: application/vnd.api+json`.
+Add top-level members with `.meta("key", value)` and `.link("self", url)`, which also need `JsonApi`. Responses use `Content-Type: application/vnd.api+json`.
 
 Every response honours the request's query string:
 

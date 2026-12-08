@@ -8,6 +8,6 @@ use crate::models::User;
 ///
 /// Returns the user the API token belongs to, with their email address.
 #[operation]
-pub async fn me(Authenticated(user): Authenticated<User>) -> JsonApi<UserResource> {
-    JsonApi::new(UserResource::for_viewer(&user, Some(user.id)))
+pub async fn me(Authenticated(user): Authenticated<User>) -> UserResource {
+    UserResource::for_viewer(&user, Some(user.id))
 }

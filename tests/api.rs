@@ -169,6 +169,12 @@ mod posts {
         Ok(JsonApi::new(resource(post)))
     }
 
+    /// Show a post, without the wrapper
+    #[operation]
+    pub async fn bare(Bound(post): Bound<Post>) -> laravel::Result<PostResource> {
+        Ok(resource(post))
+    }
+
     /// Create a post
     #[operation(tag = "Writing")]
     pub async fn store(Valid(input): Valid<StorePost>) -> JsonApi<PostResource, 201> {
@@ -497,6 +503,40 @@ async fn access_rules_and_deprecations_are_documented(app: Application) {
             .get("deprecated")
             .is_none()
     );
+}
+
+fn app_with_bare_resources() -> Application {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(Api::new());
+        })
+        .with_routing(|routing, _| {
+            routing.api(|route| {
+                route.get("/posts/{post}", posts::show);
+                route.get("/posts/{post}/bare", posts::bare);
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = app_with_bare_resources)]
+async fn a_resource_responds_like_its_document(app: Application) {
+    let wrapped = app.get("/api/posts/3?include=author").await;
+    let bare = app.get("/api/posts/3/bare?include=author").await;
+    bare.assert_ok()
+        .assert_header("content-type", "application/vnd.api+json");
+    assert_eq!(bare.json(), wrapped.json());
+    assert_eq!(bare.json()["data"]["type"], "posts");
+    app.get("/api/posts/3/bare?include=editor").await.assert_status(400);
+
+    let doc = app.get("/docs/api.json").await.json();
+    let (show, bare) = (
+        &doc["paths"]["/posts/{post}"]["get"],
+        &doc["paths"]["/posts/{post}/bare"]["get"],
+    );
+    assert_eq!(bare["responses"], show["responses"]);
+    assert_eq!(bare["parameters"], show["parameters"]);
 }
 
 fn app_with_two_documents() -> Application {

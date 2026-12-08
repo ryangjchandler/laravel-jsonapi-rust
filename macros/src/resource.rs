@@ -248,6 +248,22 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         }
 
+        /// The resource responds as a JSON:API document, as `JsonApi::new(resource)` does. Use
+        /// `JsonApi` for meta, links, another status, or a collection.
+        #[automatically_derived]
+        impl ::laravel_jsonapi::__private::IntoResponse for #ident {
+            fn into_response(self) -> ::laravel_jsonapi::__private::Response {
+                ::laravel_jsonapi::__private::IntoResponse::into_response(::laravel_jsonapi::JsonApi::new(self))
+            }
+        }
+
+        #[automatically_derived]
+        impl ::laravel_jsonapi::DescribeResponse for #ident {
+            fn describe(context: &mut ::laravel_jsonapi::OperationContext<'_>) {
+                <::laravel_jsonapi::JsonApi<Self> as ::laravel_jsonapi::DescribeResponse>::describe(context);
+            }
+        }
+
         #[automatically_derived]
         impl ::laravel_jsonapi::Resource for #ident {
             fn resource_type(&self) -> &'static str {

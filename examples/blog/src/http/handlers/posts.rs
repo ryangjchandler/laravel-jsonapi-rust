@@ -57,10 +57,10 @@ pub async fn latest() -> laravel::Result<JsonApi<SimplePaginator<PostResource>>>
 
 /// Show a post
 #[operation]
-pub async fn show(mut post: Post) -> laravel::Result<JsonApi<PostResource>> {
+pub async fn show(mut post: Post) -> laravel::Result<PostResource> {
     post.load((Post::user, Post::comments.with(Comment::user))).await?;
 
-    Ok(JsonApi::new(PostResource::from(&post)))
+    Ok(PostResource::from(&post))
 }
 
 #[laravel::input(fills = Post)]
@@ -115,11 +115,11 @@ pub async fn update(
     Authenticated(user): Authenticated<User>,
     mut post: Post,
     Valid(input): Valid<UpdatePost>,
-) -> laravel::Result<JsonApi<PostResource>> {
+) -> laravel::Result<PostResource> {
     laravel::abort_unless(post.user_id == user.id, 403)?;
     update!(post { ..input }).await?;
 
-    Ok(JsonApi::new(PostResource::from(&post)))
+    Ok(PostResource::from(&post))
 }
 
 /// Delete a post

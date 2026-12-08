@@ -10,7 +10,7 @@ Add `#[operation]` to a handler. Each argument and the return type contribute wh
 | `Params<T>` | path parameter schemas from `T`'s fields |
 | a `#[model]` / `RouteModel` argument, `Bound<T>` | the path parameter's key type, `404` |
 | `Authenticated<U>` | `401`, the security scheme |
-| `JsonApi<D, S>` | status `S` with the document schema, `include`, `fields[type]`, `page`, `400` |
+| `JsonApi<D, S>`, a `JsonApiResource` | status `S` (`200` for a resource) with the document schema, `include`, `fields[type]`, `page`, `400` |
 | `Json<T>` / `Created<T>` / `NoContent` / `Redirect` / `String` | `200` / `201` / `204` / `302` / `200 text/plain` |
 
 Other arguments, such as `Session`, `Inject<T>`, or `Request`, are ignored. Routes behind the `Authenticate` middleware also count as authenticated, and routes behind `RequireVerifiedEmail` get a `403`.
@@ -30,7 +30,7 @@ Rust's own `#[deprecated]` also deprecates the operation, and its note is added 
 /// Show a post
 #[operation]
 #[deprecated(note = "Use `GET /posts/{post}` instead.")]
-pub async fn legacy_show(post: Post) -> laravel::Result<JsonApi<PostResource>> {
+pub async fn legacy_show(post: Post) -> laravel::Result<PostResource> {
     // ...
 }
 ```
