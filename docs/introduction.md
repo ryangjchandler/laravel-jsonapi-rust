@@ -1,13 +1,21 @@
 # Introduction
 
+- [Overview](#overview)
+- [Defining a Resource](#defining-a-resource)
+- [Returning a Resource](#returning-a-resource)
+- [The Generated Documentation](#the-generated-documentation)
+- [Next Steps](#next-steps)
+
+## Overview
+
 Laravel JSON:API gives [Laravel Rust](https://laravel.com/rust) applications two things:
 
-- **JSON:API resources.** You describe each resource as a Rust struct. Responses follow the [JSON:API specification](https://jsonapi.org), with relationships, `include`, sparse fieldsets, and pagination.
-- **An OpenAPI document that stays in sync.** The crate reads your routes, your handlers' argument and return types, your validation rules, and your doc comments. From them it generates an OpenAPI 3.1 document and serves a documentation UI. You don't write schemas by hand.
+- **API resources.** You describe each resource as a Rust struct, and the crate turns it into a response. Resources may be plain JSON, like Laravel's `JsonResource`, or follow the [JSON:API specification](https://jsonapi.org), with relationships, `include`, sparse fieldsets, and pagination.
+- **An OpenAPI document that stays in sync.** The crate reads your routes, your handlers' argument and return types, your validation rules, and your doc comments. From them, it generates an OpenAPI 3.1 document and serves a documentation UI. You never write a schema by hand.
 
-## A resource
+## Defining a Resource
 
-A resource is a struct that derives `JsonApiResource`. The `id` field becomes the resource's `id`, `Relationship` fields become relationships, and every other field is an attribute:
+A JSON:API resource is a struct that derives `JsonApiResource`. The `id` field becomes the resource's `id`, `Relationship` fields become relationships, and every other field is an attribute:
 
 ```rust
 #[derive(JsonApiResource)]
@@ -32,9 +40,9 @@ impl From<&Post> for PostResource {
 }
 ```
 
-## A handler
+## Returning a Resource
 
-Return the resource, and add `#[operation]` so the handler is documented:
+A resource is a response on its own, so your handler may simply return it. Add the `#[operation]` attribute so the handler is documented:
 
 ```rust
 /// Show a post
@@ -42,11 +50,11 @@ Return the resource, and add `#[operation]` so the handler is documented:
 pub async fn show(mut post: Post) -> laravel::Result<PostResource> {
     post.load(Post::user).await?;
 
-    Ok(PostResource::from(&post))
+    Ok(PostResource::make(&post))
 }
 ```
 
-`GET /api/posts/1?include=author&fields[posts]=title,status,author` responds with:
+A request to `GET /api/posts/1?include=author&fields[posts]=title,status,author` will receive the following response:
 
 ```json
 {
@@ -73,21 +81,23 @@ pub async fn show(mut post: Post) -> laravel::Result<PostResource> {
 }
 ```
 
-The OpenAPI document describes the same operation:
+## The Generated Documentation
+
+The OpenAPI document describes the same operation, using nothing but the handler's signature and doc comment:
 
 - the `post` path parameter
 - the `include` and `fields[...]` query parameters
-- a `200` response with the `PostResource` schema, including the doc comments as descriptions
+- a `200` response with the `PostResource` schema, using your doc comments as descriptions
 - a `400` response for an unknown `include`
 - a `404` response, because the post is bound from the route
 
-## What's included
+## Next Steps
 
-- **Resources:** conditional attributes with `When`, relationships that are only rendered when they were loaded, and `PostResource::collection` for paginators. [Read more](resources.md).
-- **Schemas from types:** `#[derive(ToSchema)]` reads `serde` attributes, `#[validate(..)]` rules, and doc comments. [Read more](schemas.md).
-- **Operations from signatures:** request bodies, query and path parameters, success and error responses, and security. [Read more](operations.md).
-- **A documentation UI:** Stoplight Elements, Scalar, or Swagger UI at `/docs/api`, the document at `/docs/api.json`, and an `api:export` command. [Read more](configuration.md).
+Now that you've seen the basics, you're ready to [install the crate](installation.md). After that, you may want to read about:
+
+- [API resources](api-resources.md), for APIs that answer with plain JSON.
+- [JSON:API resources](resources.md), with relationships, `include`, sparse fieldsets, and pagination.
+- [Schemas](schemas.md), which `#[derive(ToSchema)]` builds from `serde` attributes, validation rules, and doc comments.
+- [Operations](operations.md): request bodies, parameters, responses, and security from a handler's signature.
 
 For a complete application, see the [blog example](https://github.com/ryangjchandler/laravel-jsonapi-rust/tree/main/examples/blog).
-
-Next, [install the crate](installation.md).

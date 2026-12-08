@@ -35,24 +35,25 @@ export default defineConfig({
     ],
     sidebar: [
       {
-        text: 'Getting started',
+        text: 'Getting Started',
         items: [
           { text: 'Introduction', link: '/' },
           { text: 'Installation', link: '/installation' },
+          { text: 'Configuration', link: '/configuration' },
         ],
       },
       {
-        text: 'Building your API',
+        text: 'The Basics',
         items: [
-          { text: 'API resources', link: '/api-resources' },
-          { text: 'JSON:API resources', link: '/resources' },
-          { text: 'Schemas from types', link: '/schemas' },
-          { text: 'Documenting handlers', link: '/operations' },
+          { text: 'API Resources', link: '/api-resources' },
+          { text: 'JSON:API Resources', link: '/resources' },
+          { text: 'Schemas', link: '/schemas' },
+          { text: 'Operations', link: '/operations' },
         ],
       },
       {
-        text: 'Reference',
-        items: [{ text: 'Configuration', link: '/configuration' }],
+        text: 'Digging Deeper',
+        items: [{ text: 'Extending', link: '/extending' }],
       },
     ],
     search: {

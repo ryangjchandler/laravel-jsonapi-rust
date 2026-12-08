@@ -1,89 +1,146 @@
-# JSON:API resources
+# JSON:API Resources
 
-A resource is a struct that derives `JsonApiResource`. This is the Rust counterpart of Laravel PHP's `JsonApiResource` class:
+- [Introduction](#introduction)
+- [Writing Resources](#writing-resources)
+    - [Resource Types](#resource-types)
+    - [Attributes](#attributes)
+    - [Conditional Attributes](#conditional-attributes)
+    - [Reserved Names](#reserved-names)
+- [Relationships](#relationships)
+- [Returning Resources](#returning-resources)
+    - [Resource Collections](#resource-collections)
+    - [Created Resources](#created-resources)
+    - [Top-Level Meta and Links](#top-level-meta-and-links)
+- [Pagination](#pagination)
+- [Includes and Sparse Fieldsets](#includes-and-sparse-fieldsets)
+- [Response Format](#response-format)
 
-- The `id` field (or the field marked `#[jsonapi(id)]`) becomes the resource `id`, rendered as a string.
-- `Relationship<T>` fields become `relationships`.
-- Every other field is an attribute.
+## Introduction
+
+JSON:API resources follow the [JSON:API specification](https://jsonapi.org): each resource has a `type`, an `id`, `attributes`, and `relationships`, and clients may ask for related resources with `include` and for fewer fields with `fields`. They are the Rust counterpart of Laravel's `JsonApiResource` class.
+
+If your API answers with plain JSON, use [API resources](api-resources.md) instead.
+
+## Writing Resources
+
+A resource is a struct that derives `JsonApiResource`. Implement `From<&Model>` to build it from your model:
 
 ```rust
 use laravel_jsonapi::prelude::*;
 
 /// A blog post.
 #[derive(JsonApiResource)]
-#[jsonapi(type = "posts", links = PostResource::links)]
+#[jsonapi(type = "posts")]
 pub struct PostResource {
     pub id: i64,
     /// The post's title.
     pub title: String,
     pub status: Status,
     pub published_at: Option<Timestamp>,
-    /// Shown only to the author, like Laravel's `when`.
-    pub draft_notes: When<String>,
     pub author: Relationship<UserResource>,
     pub comments: Relationship<Vec<CommentResource>>,
 }
+
+impl From<&Post> for PostResource {
+    fn from(post: &Post) -> Self {
+        Self {
+            id: post.id,
+            title: post.title.clone(),
+            status: post.status,
+            published_at: post.published_at,
+            author: Relationship::of(&post.user),
+            comments: Relationship::of(&post.comments),
+        }
+    }
+}
 ```
 
-If you leave out `type`, it is the struct name without `Resource`, pluralised and in kebab case: `BlogCategoryResource` becomes `blog-categories`.
+The fields of the struct become the parts of the resource object:
 
-Container options:
+- The `id` field, or the field marked `#[jsonapi(id)]`, becomes the resource's `id`, rendered as a string.
+- `Relationship` fields become `relationships`.
+- Every other field is an attribute.
 
-| Option | Meaning |
+Doc comments on the struct and its fields become descriptions in the OpenAPI document.
+
+### Resource Types
+
+If you leave out `type`, it's the struct's name without `Resource`, pluralised and in kebab case. For example, `BlogCategoryResource` becomes `blog-categories`. The `#[jsonapi(..)]` attribute on the struct accepts these options:
+
+| Option | Description |
 | --- | --- |
-| `type = "posts"` | The resource `type` |
-| `name = "Post"` | The schema component name (defaults to the struct name) |
-| `rename_all = "camelCase"` | Rename attributes, like serde's `rename_all` |
-| `links = path::to::fn` | `fn(&Self) -> serde_json::Map<String, Value>` for the resource's `links` |
-| `meta = path::to::fn` | `fn(&Self) -> impl Serialize` for the resource's `meta` |
+| `type = "posts"` | The resource's `type` |
+| `name = "Post"` | The schema component's name, which defaults to the struct's name |
+| `rename_all = "camelCase"` | Renames attributes, like `serde`'s `rename_all` |
+| `links = path::to::fn` | A `fn(&Self) -> serde_json::Map<String, Value>` that returns the resource's `links` |
+| `meta = path::to::fn` | A `fn(&Self) -> impl Serialize` that returns the resource's `meta` |
 
-Field options are `#[jsonapi(id)]`, `#[jsonapi(rename = "...")]`, `#[jsonapi(skip)]`, `#[jsonapi(relationship)]`, `#[jsonapi(attribute)]`, and `#[jsonapi(allow_reserved)]`. Use `#[jsonapi(attribute, rename = "...")]` to treat a field named `id` as an attribute.
+### Attributes
 
-`type` and `id` are reserved by JSON:API, so an attribute or relationship with either name is a compile error. Rename the field with `#[jsonapi(rename = "...")]`. When clients already read an attribute with one of these names, such as an API you're porting from PHP, keep it with `allow_reserved`:
+Each field may also carry a `#[jsonapi(..)]` attribute:
+
+| Option | Description |
+| --- | --- |
+| `id` | Use this field as the resource's `id` |
+| `rename = "..."` | Rename the attribute or relationship |
+| `skip` | Leave the field out of the resource |
+| `relationship` | Treat the field as a relationship |
+| `attribute` | Treat the field as an attribute, such as a field named `id` |
+| `allow_reserved` | Allow a [reserved name](#reserved-names) |
+
+### Conditional Attributes
+
+Sometimes you only want to include an attribute when a condition is met, like Laravel's `when` method. Give the field the `When` type:
+
+```rust
+/// Shown only to the author.
+pub draft_notes: When<String>,
+```
+
+```rust
+draft_notes: When::when(post.is_draft(), || post.notes.clone()),
+```
+
+When the condition is false, the attribute is left out of the resource entirely. `When::when_some(option)` does the same for an `Option`, like Laravel's `whenNotNull`.
+
+### Reserved Names
+
+JSON:API reserves `type` and `id`, so an attribute or relationship with either name is a compile error. Rename the field with `#[jsonapi(rename = "...")]`.
+
+When clients already read an attribute with one of these names, such as in an API you're porting from PHP, you may keep it with `allow_reserved`:
 
 ```rust
 /// The type of the airport.
 #[jsonapi(rename = "type", allow_reserved)]
 pub kind: AirportType,
 
-#[jsonapi(attribute, allow_reserved)] // a field named `id` as an `id` attribute
+#[jsonapi(attribute, allow_reserved)] // a field named `id`, as an `id` attribute
 pub id: u64,
 ```
 
 The attribute renders inside `attributes`, next to the resource object's own `type` and `id`, and the schema lists it. Relationships can't use the reserved names, even with `allow_reserved`.
 
-## Building resources from models
+## Relationships
 
-Implement `From<&Post>` for your resource. Build one resource with `PostResource::from(&post)`, and many with `PostResource::collection(posts)`, like Laravel's `PostResource::collection($posts)`. `collection` returns the `JsonApi` response, so a handler can return it as is or chain `.meta(..)` and `.link(..)` onto it; `.into_inner()` gives the resources. It keeps the shape of what you pass it:
-
-| Models | Resources |
-| --- | --- |
-| `Paginator<Post>` | `Paginator<PostResource>` |
-| `SimplePaginator<Post>` | `SimplePaginator<PostResource>` |
-| `CursorPaginator<Post>` | `CursorPage<PostResource>` (with the `database` feature) |
-| `Vec<Post>`, `&Vec<Post>`, `&[Post]` | `Vec<PostResource>` |
-
-For an iterator, map it yourself: `posts.iter().map(PostResource::from).collect()`.
-
-`Relationship::of` plays the role of Laravel's `whenLoaded`. Pass it a model's relation, and it converts each loaded model with the resource's `From` implementation. A relation that wasn't eager-loaded is left out of the document instead of triggering a query:
+A `Relationship<UserResource>` field holds one related resource, and a `Relationship<Vec<CommentResource>>` field holds many. `Relationship::of` plays the role of Laravel's `whenLoaded`: pass it a model's relation, and it converts each loaded model with the related resource's `From` implementation:
 
 ```rust
-impl From<&Post> for PostResource {
-    fn from(post: &Post) -> Self {
-        Self {
-            id: post.id,
-            title: post.title.clone(),
-            // ...
-            author: Relationship::of(&post.user),         // Relationship<UserResource>
-            comments: Relationship::of(&post.comments),   // Relationship<Vec<CommentResource>>
-        }
-    }
-}
+author: Relationship::of(&post.user),         // Relationship<UserResource>
+comments: Relationship::of(&post.comments),   // Relationship<Vec<CommentResource>>
 ```
 
-It works with every laravel-rust relation: `BelongsTo`, `HasOne`, `HasOneThrough`, `MorphOne`, and `MorphTo` give one resource, and `HasMany`, `HasManyThrough`, `MorphMany`, `BelongsToMany`, `MorphToMany`, and `MorphedByMany` give a `Vec`. It needs the crate's `database` feature.
+A relation that wasn't eager-loaded is left out of the resource, instead of running a query. Load the relations you need in your handler:
 
-When a resource needs more than the model, convert with your own closure using `of_with`:
+```rust
+let posts = Post::query().with(Post::user).paginate(15).await?;
+```
+
+`Relationship::of` works with every Laravel Rust relation. `BelongsTo`, `HasOne`, `HasOneThrough`, `MorphOne`, and `MorphTo` give one resource, while `HasMany`, `HasManyThrough`, `MorphMany`, `BelongsToMany`, `MorphToMany`, and `MorphedByMany` give a `Vec`.
+
+> [!NOTE]
+> `Relationship::of` needs the crate's `database` feature.
+
+When the related resource needs more than the model, convert it with your own closure using `of_with`:
 
 ```rust
 author: Relationship::of_with(&post.user, |user| UserResource::for_viewer(user, viewer)),
@@ -91,72 +148,134 @@ author: Relationship::of_with(&post.user, |user| UserResource::for_viewer(user, 
 
 For data that doesn't come from a relation, `Relationship::when_loaded(option)` takes an `Option` directly.
 
-## Responses
+## Returning Resources
 
-A resource is a response on its own, a JSON:API document with the resource as its primary data:
+A resource is a response on its own: a JSON:API document with the resource as its primary data. Build it from a model with `make`, like Laravel's `PostResource::make($post)`:
 
 ```rust
+/// Show a post
+#[operation]
 pub async fn show(post: Post) -> PostResource {
-    PostResource::from(&post)
+    PostResource::make(&post)
 }
 ```
 
-For anything more, return a `JsonApi<D>`. `D` may be:
+Responses use the `application/vnd.api+json` content type.
 
-- a resource
-- an `Option` of a resource (`data: null` when `None`)
-- a `Vec` of resources
-- a `laravel::pagination::Paginator` of resources, which adds `meta.page` and `first`, `last`, `prev`, and `next` links
-- a `SimplePaginator` of resources, which adds `meta.page` with `currentPage` and `perPage`, and `first`, `prev`, and `next` links
-- a `CursorPage` of resources, built from a `CursorPaginator`, which adds `meta.path`, `meta.per_page`, `meta.next_cursor`, `meta.prev_cursor`, and `prev` and `next` links. It needs the crate's `database` feature.
-- a type of your own that implements `Document` (see [Your own documents](#your-own-documents))
+### Resource Collections
+
+To return many resources, use the `collection` method. It converts each model with your `From` implementation and returns a `JsonApi` response:
 
 ```rust
-pub async fn index() -> laravel::Result<JsonApi<Paginator<PostResource>>> {
-    let posts = Post::query().with(Post::user).paginate(15).await?;
+/// List posts
+#[operation]
+pub async fn index() -> laravel::Result<JsonApi<Vec<PostResource>>> {
+    let posts = Post::query().with(Post::user).get().await?;
+
     Ok(PostResource::collection(posts))
 }
+```
 
-pub async fn store(/* ... */) -> laravel::Result<JsonApi<PostResource, 201>> {
-    Ok(JsonApi::created(resource))
+The `collection` method keeps the shape of what you pass it:
+
+| Models | Resources |
+| --- | --- |
+| `Vec<Post>`, `&Vec<Post>`, `&[Post]` | `Vec<PostResource>` |
+| `Paginator<Post>` | `Paginator<PostResource>` |
+| `SimplePaginator<Post>` | `SimplePaginator<PostResource>` |
+| `CursorPaginator<Post>` | `CursorPage<PostResource>` |
+
+To take the resources back out of the response, call `into_inner`. For an iterator, map it yourself, then pass the result to `JsonApi::new`:
+
+```rust
+JsonApi::new(posts.iter().map(PostResource::from).collect::<Vec<_>>())
+```
+
+A `JsonApi` response may also hold an `Option` of a resource, which renders `"data": null` when it's `None`, or a document type of your own (see [custom documents](extending.md#custom-documents)).
+
+### Created Resources
+
+When a handler creates a model, it should respond with a `201` status. Wrap the model in `Created`, and `make` returns a `JsonApi<Created<PostResource>>` instead of the resource:
+
+```rust
+/// Create a post
+#[operation]
+pub async fn store(Valid(input): Valid<StorePost>) -> laravel::Result<JsonApi<Created<PostResource>>> {
+    let post = create!(Post { ..input }).await?;
+
+    Ok(PostResource::make(Created(&post)))
 }
 ```
 
-Add top-level members with `.meta("key", value)` and `.link("self", url)`, which also need `JsonApi`. Responses use `Content-Type: application/vnd.api+json`.
+The OpenAPI document lists a `201` response for this operation. If you already have the resource, write `JsonApi::new(Created(resource))`.
 
-Every response honours the request's query string:
+### Top-Level Meta and Links
 
-- `?include=author,comments.author` adds the related resources to `included`, deduplicated by type and ID, up to 3 levels deep. An unknown path is a `400` JSON:API error document, unless the response calls `.ignore_unknown_includes()`, which drops unknown paths instead.
-- `?fields[posts]=title,author` keeps only those attributes and relationships of each `posts` resource. With `.sparse_fields_attributes_only()`, it keeps every relationship.
+To add top-level members to a document, chain the `meta` and `link` methods onto a `JsonApi` response:
 
-To render for a query other than the request's, such as one the handler parsed itself, pass it with `.with_query(query)`.
+```rust
+Ok(PostResource::collection(posts)
+    .meta("total_views", 1024)
+    .link("self", "https://example.com/api/posts"))
+```
 
-## Response format
+## Pagination
 
-Every response starts from a `Format`, which is plain JSON:API written by `serde_json` until you change it. When you port an API from Laravel PHP and clients compare responses byte for byte, `Format::php()` matches one built with timacdonald/json-api. Set it once on the provider:
+You may pass any of Laravel Rust's paginators to the `collection` method. The document gets the paginator's state in `meta` and `links`, and the operation is documented with the paginator's query parameter:
+
+```rust
+/// List posts
+#[operation]
+pub async fn index() -> laravel::Result<JsonApi<Paginator<PostResource>>> {
+    let posts = Post::query().with(Post::user).paginate(15).await?;
+
+    Ok(PostResource::collection(posts))
+}
+```
+
+| Paginator | Meta | Links | Parameter |
+| --- | --- | --- | --- |
+| `Paginator` | `meta.page` | `first`, `last`, `prev`, `next` | `page` |
+| `SimplePaginator` | `meta.page`, with `currentPage` and `perPage` | `first`, `prev`, `next` | `page` |
+| `CursorPage` | `path`, `per_page`, `next_cursor`, `prev_cursor` | `prev`, `next` | `cursor` |
+
+> [!NOTE]
+> `CursorPage`, built from a `CursorPaginator`, needs the crate's `database` feature.
+
+## Includes and Sparse Fieldsets
+
+Every response honours the request's query string, as the JSON:API specification describes:
+
+- `?include=author,comments.author` adds the related resources to `included`, deduplicated by type and ID, up to 3 levels deep.
+- `?fields[posts]=title,author` keeps only those attributes and relationships of each `posts` resource.
+
+An unknown `include` path is answered with a `400` JSON:API error document. To drop unknown paths instead, call `ignore_unknown_includes` on the response:
+
+```rust
+Ok(PostResource::collection(posts).ignore_unknown_includes())
+```
+
+To keep every relationship when the request asks for sparse fieldsets, call `sparse_fields_attributes_only`. To render the document for a query other than the request's, such as one the handler parsed itself, pass it with `with_query`.
+
+## Response Format
+
+Every response starts from a `Format`, which is plain JSON:API written by `serde_json` until you change it. When you port an API from Laravel PHP and clients compare responses byte for byte, `Format::php()` matches responses built with `timacdonald/json-api`. Set it once on the provider:
 
 ```rust
 Api::new().format(Format::php())
 ```
 
-`Format::php()` turns on all of these, and each one can also be set on its own, such as `Format::new().included_last(true)` or `Format::php().sparse_fields_attributes_only(false)`:
+`Format::php()` turns on each of these settings. You may also set them one at a time, such as `Format::new().included_last(true)` or `Format::php().sparse_fields_attributes_only(false)`:
 
-- `encoding(Encoding::Php)` matches PHP's `json_encode`: it escapes `/` and non-ASCII characters and writes floats as PHP does.
-- `id_before_type` writes each resource object's `id` before its `type`, in `data` and `included`.
-- `included_last` writes `included` after `links` and `meta` instead of right after `data`.
-- `empty_links_as_array` writes empty `links` that a document keeps, such as a `CursorPage` without cursors, as `[]` instead of `{}`. The OpenAPI document still describes `links` as an object.
-- `sparse_fields_attributes_only` applies `fields[type]` to attributes only, so every relationship stays in the resource object. By default, as the JSON:API specification says, `fields[type]` also leaves out the relationships it doesn't list.
+| Setting | Description |
+| --- | --- |
+| `encoding(Encoding::Php)` | Encode JSON as PHP's `json_encode` does: escape `/` and non-ASCII characters, and write floats as PHP does |
+| `id_before_type` | Write each resource object's `id` before its `type`, in `data` and `included` |
+| `included_last` | Write `included` after `links` and `meta`, instead of right after `data` |
+| `empty_links_as_array` | Write empty `links` that a document keeps, such as a `CursorPage` without cursors, as `[]` instead of `{}` |
+| `sparse_fields_attributes_only` | Apply `fields[type]` to attributes only, so every relationship stays in the resource object |
 
-A response can override the default with `.format(Format::new())`, or turn on one setting with `.encoding(..)`, `.id_before_type()`, `.included_last()`, `.empty_links_as_array()`, or `.sparse_fields_attributes_only()`. Without the `Api` provider, set the default with `laravel_jsonapi::format::set_default(..)` when the application starts.
+A single response may override the default with `.format(Format::new())`, or turn on one setting with `.encoding(..)`, `.id_before_type()`, `.included_last()`, `.empty_links_as_array()`, or `.sparse_fields_attributes_only()`.
 
-## Your own documents
-
-Implement `Document` for a page type your application paginates itself. `top_level` adds the runtime `meta` and `links`, and the schema hooks document them:
-
-- `schema_suffix()` names the schema component, such as `Page` in `PostResourcePageDocument`. Give each type its own suffix.
-- `top_level_schema(generator)` returns a `TopLevelSchema` with the schemas of `meta` and `links` and whether each is required.
-- `describe(context)` adds what the document reads from the request, such as a `page` query parameter.
-- `keep_empty_links()` and `keep_empty_meta()` keep `"links": {}` and `"meta": {}` when they're empty.
-
-`Paginator` and `CursorPage` are implemented with these hooks, so their source is a working example.
-
+> [!NOTE]
+> The OpenAPI document always describes `links` as an object, even with `empty_links_as_array`. Without the `Api` provider, set the default format with `laravel_jsonapi::format::set_default(..)` when your application starts.
