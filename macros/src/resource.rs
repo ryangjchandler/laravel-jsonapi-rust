@@ -239,12 +239,14 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     Ok(quote! {
         #[automatically_derived]
         impl #ident {
-            /// Converts models into this resource with its `From<&Model>` implementation, like
-            /// Laravel's `PostResource::collection($posts)`. A paginator stays a paginator of the
-            /// same kind; a `Vec` or slice becomes a `Vec`. See [`IntoResources`](::laravel_jsonapi::IntoResources).
+            /// Converts models into this resource with its `From<&Model>` implementation and
+            /// returns the JSON:API response, like Laravel's `PostResource::collection($posts)`.
+            /// A paginator stays a paginator of the same kind; a `Vec` or slice becomes a `Vec`.
+            /// Chain `.meta(..)` or `.link(..)` onto it, or take the resources with `.into_inner()`.
+            /// See [`IntoResources`](::laravel_jsonapi::IntoResources).
             #[allow(dead_code)]
-            pub fn collection<__C: ::laravel_jsonapi::IntoResources<Self>>(models: __C) -> __C::Output {
-                ::laravel_jsonapi::IntoResources::into_resources(models)
+            pub fn collection<__C: ::laravel_jsonapi::IntoResources<Self>>(models: __C) -> ::laravel_jsonapi::JsonApi<__C::Output> {
+                ::laravel_jsonapi::JsonApi::new(::laravel_jsonapi::IntoResources::into_resources(models))
             }
         }
 

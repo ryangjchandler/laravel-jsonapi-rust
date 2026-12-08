@@ -47,7 +47,7 @@ pub async fn show(post: Post) -> PostResource {
 { "data": { "id": 1, "title": "Hello, world", "publishedAt": "2026-12-08T10:00:00Z" } }
 ```
 
-For a collection, another status, or extra top-level keys, return a `ResourceResponse`. `PostResource::collection` converts models with your `From` implementation and keeps the shape of what you pass it:
+For a collection, another status, or extra top-level keys, return a `ResourceResponse`. `PostResource::collection` converts models with your `From` implementation, returns a `ResourceResponse`, and keeps the shape of what you pass it:
 
 ```rust
 /// List posts
@@ -55,7 +55,7 @@ For a collection, another status, or extra top-level keys, return a `ResourceRes
 pub async fn index() -> laravel::Result<ResourceResponse<Paginator<PostResource>>> {
     let posts = Post::query().paginate(15).await?;
 
-    Ok(ResourceResponse::new(PostResource::collection(posts)))
+    Ok(PostResource::collection(posts))
 }
 
 /// Create a post

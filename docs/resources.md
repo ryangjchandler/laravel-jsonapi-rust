@@ -54,7 +54,7 @@ The attribute renders inside `attributes`, next to the resource object's own `ty
 
 ## Building resources from models
 
-Implement `From<&Post>` for your resource. Build one resource with `PostResource::from(&post)`, and many with `PostResource::collection(posts)`, like Laravel's `PostResource::collection($posts)`. `collection` keeps the shape of what you pass it:
+Implement `From<&Post>` for your resource. Build one resource with `PostResource::from(&post)`, and many with `PostResource::collection(posts)`, like Laravel's `PostResource::collection($posts)`. `collection` returns the `JsonApi` response, so a handler can return it as is or chain `.meta(..)` and `.link(..)` onto it; `.into_inner()` gives the resources. It keeps the shape of what you pass it:
 
 | Models | Resources |
 | --- | --- |
@@ -114,7 +114,7 @@ For anything more, return a `JsonApi<D>`. `D` may be:
 ```rust
 pub async fn index() -> laravel::Result<JsonApi<Paginator<PostResource>>> {
     let posts = Post::query().with(Post::user).paginate(15).await?;
-    Ok(JsonApi::new(PostResource::collection(posts)))
+    Ok(PostResource::collection(posts))
 }
 
 pub async fn store(/* ... */) -> laravel::Result<JsonApi<PostResource, 201>> {

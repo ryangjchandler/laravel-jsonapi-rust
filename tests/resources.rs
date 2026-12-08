@@ -62,14 +62,14 @@ async fn store() -> ResourceResponse<UserResource, 201> {
 /// List users
 #[operation]
 async fn index() -> ResourceResponse<Vec<UserResource>> {
-    ResourceResponse::new(UserResource::collection(users()))
+    UserResource::collection(users())
 }
 
 /// Page through users
 #[operation]
 async fn page() -> ResourceResponse<Paginator<UserResource>> {
     let users = Paginator::new(users(), 5, 2, 1);
-    ResourceResponse::new(UserResource::collection(users)).additional("meta", serde_json::json!({ "extra": true }))
+    UserResource::collection(users).additional("meta", serde_json::json!({ "extra": true }))
 }
 
 /// A country.

@@ -32,7 +32,7 @@ pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<JsonAp
     }
     let posts = query.paginate(filters.per_page).await?;
 
-    Ok(JsonApi::new(PostResource::collection(posts)))
+    Ok(PostResource::collection(posts))
 }
 
 /// The post feed
@@ -42,7 +42,7 @@ pub async fn index(Query(filters): Query<PostFilters>) -> laravel::Result<JsonAp
 pub async fn feed() -> laravel::Result<JsonApi<CursorPage<PostResource>>> {
     let posts = Post::query().order_by(Post::id.desc()).cursor_paginate(2).await?;
 
-    Ok(JsonApi::new(PostResource::collection(posts)))
+    Ok(PostResource::collection(posts))
 }
 
 /// The latest posts
@@ -52,7 +52,7 @@ pub async fn feed() -> laravel::Result<JsonApi<CursorPage<PostResource>>> {
 pub async fn latest() -> laravel::Result<JsonApi<SimplePaginator<PostResource>>> {
     let posts = Post::query().order_by(Post::id.desc()).simple_paginate(2).await?;
 
-    Ok(JsonApi::new(PostResource::collection(posts)))
+    Ok(PostResource::collection(posts))
 }
 
 /// Show a post

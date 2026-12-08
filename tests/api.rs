@@ -1030,14 +1030,14 @@ async fn collection_keeps_the_shape_of_the_models(_app: Application) {
     let ids = |resources: &[PostResource]| resources.iter().map(|post| post.id).collect::<Vec<_>>();
 
     // A paginator stays a paginator, with its page numbers.
-    let page: Paginator<PostResource> = PostResource::collection(Paginator::new(models.clone(), 12, 2, 3));
+    let page: Paginator<PostResource> = PostResource::collection(Paginator::new(models.clone(), 12, 2, 3)).into_inner();
     assert_eq!(ids(page.items()), [5, 6]);
     assert_eq!((page.current_page(), page.last_page(), page.total()), (3, 6, 12));
 
     // A borrowed `Vec`, a slice, and an owned `Vec` become a `Vec`.
-    let borrowed: Vec<PostResource> = PostResource::collection(&models);
-    let slice: Vec<PostResource> = PostResource::collection(&models[1..]);
-    let owned: Vec<PostResource> = PostResource::collection(models);
+    let borrowed: Vec<PostResource> = PostResource::collection(&models).into_inner();
+    let slice: Vec<PostResource> = PostResource::collection(&models[1..]).into_inner();
+    let owned: Vec<PostResource> = PostResource::collection(models).into_inner();
     assert_eq!(
         (ids(&borrowed), ids(&slice), ids(&owned)),
         (vec![5, 6], vec![6], vec![5, 6])
